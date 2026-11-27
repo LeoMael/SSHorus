@@ -6,6 +6,15 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+- **Apps de pm2 y gestores de procesos:** SSHorus entiende las apps que corren sin contenedor bajo **pm2** (Node)
+  y las lanzadas en **screen**, **tmux** o con **nohup**. En Puertos y en el mapa el programa dice «pm2: <app>»
+  (o la sesión de tmux/screen). **Cerrar puerto** de una app de pm2 ya no ofrece `kill` (pm2 la vuelve a
+  arrancar): ofrece **Parar la app en pm2** o **Quitar la app de pm2** (con `pm2 save`, para que no vuelva al
+  reiniciar), como su dueño. **Administración → Servicios → Apps de pm2**: las apps de cada usuario con su estado,
+  reinicios, CPU, memoria, puerto y carpeta; arrancar, parar, reiniciar, quitar, ver su registro y guardar la
+  lista, y aviso (con el comando de `pm2 startup` para copiarlo) si pm2 no arranca con el servidor.
+
 ### Cambiado
 - **Barra lateral:** una máquina con nombre propio («Renombrar máquina…») sigue mostrando su host al lado, más tenue.
 

@@ -4,6 +4,7 @@ export * from "./parse";
 export * from "./script";
 export * from "./actions";
 export * from "./read";
+export * from "./pm2";
 
 /** Tipo de tarea de los cambios de Servicios (para volver a leer al terminar). */
 export const SERVICES_JOB = "services";

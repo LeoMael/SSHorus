@@ -1,5 +1,5 @@
 // «Cerrar puerto» (Administración → Puertos y el mapa): quién abre el puerto, qué formas de cerrarlo
-// funcionan de verdad (cortafuegos, servicio, programa o contenedor) y aplicarlas como tarea.
+// funcionan de verdad (cortafuegos, servicio, programa, app de pm2 o contenedor) y aplicarlas como tarea.
 // La interfaz está en components/PortClose/.
 export type * from "./types";
 export { findOpener, isSshPort, portOfMapNode } from "./opener";

@@ -1,5 +1,5 @@
-// Lee lo necesario para «Cerrar puerto» (cortafuegos, conexión SSH actual y contenedores de todos los
-// dueños, con sudo si lo hay) y calcula las opciones. Vuelve a leer al cambiar la elevación.
+// Lee lo necesario para «Cerrar puerto» (cortafuegos, conexión SSH actual, contenedores de todos los
+// dueños y apps de pm2, con sudo si lo hay) y calcula las opciones. Vuelve a leer al cambiar la elevación.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/core";
 import type { ListenPort, PortsResult } from "../../features/admin";
@@ -42,7 +42,7 @@ export function usePortClose(sessionId: string, profileId: string, port: ListenP
 
   const plan = useMemo(() => {
     if (!ctx) return null;
-    const opener = findOpener(port, ctx.containers, ctx.guard.ports);
+    const opener = findOpener(port, ctx.containers, ctx.guard.ports, ctx.pm2, me);
     return closeOptions({ port, opener, firewall: ctx.firewall, firewallError: ctx.firewallError, sshPorts: ctx.guard.ports, me });
   }, [ctx, port, me]);
 

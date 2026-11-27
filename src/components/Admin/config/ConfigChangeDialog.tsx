@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Play, ShieldAlert } from "lucide-react";
 import { errorMessage } from "../../../api/core";
 import type { Check } from "../../../api/audit";
 import { guardOkText, guardProblem, needsGuard, readGuard } from "../../../features/audit";
-import { elevationText } from "../../../features/privileges";
+import { elevationText, type Elevation } from "../../../features/privileges";
 import { startConfigChange, type ConfigChange } from "../../../features/serverConfig";
 import { useJobs } from "../../../stores/jobs";
 import { AdmModal } from "../../ui/AdmModal";
@@ -16,6 +16,7 @@ import type { FixPhase } from "../audit/useAuditFix";
 import { useAdmin } from "../context";
 
 const CONFIRM_WORD = "CAMBIAR";
+const AS_ME: Elevation = { kind: "none" };
 
 type Guard = { state: "checking" } | { state: "ok"; text: string | null } | { state: "blocked"; text: string };
 
@@ -41,9 +42,14 @@ function useGuard(check: Check | null): Guard | null {
   return guard;
 }
 
-/** `kind` y `area`: los de la tarea y el historial (Servicios, Paquetes y Tareas usan este mismo diálogo). */
-export function ConfigChangeDialog({ change, onClose, kind, area }: { change: ConfigChange; onClose: () => void; kind?: string; area?: string }) {
-  const { sessionId, profileId, serverName, elevation, disabled, askSudo } = useAdmin();
+/**
+ * `kind` y `area`: los de la tarea y el historial (Servicios, Paquetes y Tareas usan este mismo diálogo).
+ * `asMe`: se ejecuta como el usuario conectado, sin sudo (p. ej. sus apps de pm2).
+ */
+export function ConfigChangeDialog({ change, onClose, kind, area, asMe }: { change: ConfigChange; onClose: () => void; kind?: string; area?: string; asMe?: boolean }) {
+  const admin = useAdmin();
+  const { sessionId, profileId, serverName, disabled, askSudo } = admin;
+  const elevation: Elevation | null = asMe ? AS_ME : admin.elevation;
   const guard = useGuard(change.guardCheck);
   const [typed, setTyped] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
@@ -92,7 +98,7 @@ export function ConfigChangeDialog({ change, onClose, kind, area }: { change: Co
             <CheckCircle2 size={13} /> {guard.text}
           </div>
         )}
-        <NeedSudo />
+        {!asMe && <NeedSudo />}
         <div className="adm-review-label">{elevationText(elevation)}</div>
         <pre className="adm-cmd" aria-label="Comandos que se ejecutarán">
           {change.steps.join("\n")}

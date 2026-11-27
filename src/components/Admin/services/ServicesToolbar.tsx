@@ -1,4 +1,5 @@
-// Barra de «Servicios»: de quién (el sistema o un usuario), búsqueda, filtro por estado y recargar.
+// Barra de «Servicios»: de quién (el sistema, un usuario o las apps de pm2), búsqueda, filtro por estado y
+// recargar.
 import { RefreshCw, Search, X } from "lucide-react";
 import type { HumanUser, RunState } from "../../../features/services";
 import { Segmented } from "../../ui/Segmented";
@@ -11,6 +12,26 @@ const FILTERS: { value: StateFilter; label: string; title?: string }[] = [
   { value: "running", label: "Activos" },
   { value: "stopped", label: "Parados" },
 ];
+
+/** Valor del selector para la vista «Apps de pm2». */
+export const PM2_SCOPE = "@pm2";
+
+/** De quién son los servicios: el sistema, un usuario (`--user`) o las apps de pm2. */
+export function ScopeSelect(p: { humans: HumanUser[]; me: string | null; scope: string; onScope: (s: string) => void }) {
+  return (
+    <select className="input svc-scope" value={p.scope} onChange={(e) => p.onScope(e.target.value)} aria-label="De quién son los servicios">
+      <option value="">Del sistema</option>
+      {p.humans.map((h) => (
+        <option key={h.name} value={h.name}>
+          De {h.name}
+          {h.name === p.me ? " (tú)" : ""}
+          {h.runtimeDir ? "" : " · sin sesión"}
+        </option>
+      ))}
+      <option value={PM2_SCOPE}>Apps de pm2 (Node)</option>
+    </select>
+  );
+}
 
 export function ServicesToolbar(p: {
   humans: HumanUser[];
@@ -29,16 +50,7 @@ export function ServicesToolbar(p: {
 }) {
   return (
     <div className="adm-toolbar">
-      <select className="input svc-scope" value={p.scope} onChange={(e) => p.onScope(e.target.value)} aria-label="De quién son los servicios">
-        <option value="">Del sistema</option>
-        {p.humans.map((h) => (
-          <option key={h.name} value={h.name}>
-            De {h.name}
-            {h.name === p.me ? " (tú)" : ""}
-            {h.runtimeDir ? "" : " · sin sesión"}
-          </option>
-        ))}
-      </select>
+      <ScopeSelect humans={p.humans} me={p.me} scope={p.scope} onScope={p.onScope} />
       <div className="adm-search adm-search-wide">
         <Search size={13} />
         <input

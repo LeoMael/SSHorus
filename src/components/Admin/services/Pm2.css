@@ -1,0 +1,95 @@
+/* Servicios → «Apps de pm2» (pm2-): un bloque por usuario con su tabla de apps. */
+.pm2-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pm2-user {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.pm2-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.pm2-user .adm-banner {
+  border-bottom: 1px solid var(--border);
+}
+.pm2-err {
+  margin: 6px 10px;
+}
+.pm2-note {
+  padding: 6px 10px;
+}
+.pm2-startup .adm-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pm2-cmd {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pm2-cmd .adm-cmd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.pm2-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.pm2-table th {
+  height: 26px;
+  padding: 0 8px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.pm2-table td {
+  height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.pm2-table tr:last-child td {
+  border-bottom: none;
+}
+.pm2-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.pm2-table th.adm-right,
+.pm2-table td.adm-right {
+  text-align: right;
+}
+.pm2-cwd {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm2-acts {
+  text-align: right;
+}
+.pm2-acts .btn {
+  margin-left: 4px;
+}
+.pm2-danger {
+  color: var(--red);
+}

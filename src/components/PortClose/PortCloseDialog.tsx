@@ -1,6 +1,6 @@
 // «Cerrar puerto»: mira quién abre el puerto, explica en una o dos frases qué significa cerrarlo y ofrece
-// solo las formas que funcionan (cortafuegos a prueba, parar el servicio o el programa, parar el contenedor
-// o publicarlo solo en local), con los comandos exactos antes de confirmar. Nunca cierra el puerto de SSH.
+// solo las formas que funcionan (cortafuegos a prueba, parar el servicio, el programa o la app de pm2, parar
+// el contenedor o publicarlo solo en local), con los comandos exactos antes de confirmar. Nunca cierra el puerto de SSH.
 // Lo abren Administración → Puertos y el mapa (nodo de un puerto).
 import { lazy, Suspense, useState } from "react";
 import { AlertTriangle, ExternalLink, Info, KeyRound, Play } from "lucide-react";
@@ -9,6 +9,7 @@ import { useOwnerNav } from "../../features/containers/ownerNav";
 import { useInfraNav } from "../../features/infra/store";
 import { needsElevation, portTitle, startClose, type CloseOption, type CloseOptionId } from "../../features/portClose";
 import { AdmModal } from "../ui/AdmModal";
+import { confirmDialog } from "../ui/dialogs";
 import { ClosePreview } from "./ClosePreview";
 import { usePortClose } from "./usePortClose";
 import "./PortClose.css";
@@ -26,7 +27,7 @@ interface Props {
 }
 
 /** Las que paran algo: el botón va en rojo. */
-const DESTRUCTIVE: CloseOptionId[] = ["stop", "disable", "kill", "ctr-stop"];
+const DESTRUCTIVE: CloseOptionId[] = ["stop", "disable", "kill", "ctr-stop", "pm2-stop", "pm2-delete"];
 
 function OptionRow({ o, checked, onPick }: { o: CloseOption; checked: boolean; onPick: () => void }) {
   return (
@@ -55,7 +56,7 @@ export function PortCloseDialog({ port, ports, sessionId, profileId, serverName,
   const missingSudo = !!action && needsElevation(action) && !elev.elevation;
   const anyBlockedBySudo = !elev.elevation && options.some((o) => o.blocked?.includes("sudo"));
 
-  const apply = () => {
+  const apply = async () => {
     if (!picked || !action) return;
     if (action.kind === "compose") {
       useOwnerNav.getState().open(sessionId, action.owner);
@@ -64,6 +65,15 @@ export function PortCloseDialog({ port, ports, sessionId, profileId, serverName,
       return;
     }
     if (action.kind === "hint") return;
+    if (picked.id === "pm2-delete") {
+      const ok = await confirmDialog({
+        title: "¿Quitar la app de pm2?",
+        message: "Se para, se borra de la lista de pm2 y se guarda la lista: no volverá al reiniciar el servidor. Para recuperarla habrá que añadirla otra vez con pm2 start.",
+        confirmText: "Quitar de pm2",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     const title = `Cerrar ${portTitle(port)}: ${picked.title.toLowerCase()}`;
     if (startClose({ sessionId, profileId, serverName, elevation: elev.elevation, title, action })) onClose();
   };
@@ -114,12 +124,12 @@ export function PortCloseDialog({ port, ports, sessionId, profileId, serverName,
             {action?.kind === "hint" || options.length === 0 ? "Cerrar" : "Cancelar"}
           </button>
           {action?.kind === "compose" && (
-            <button className="btn btn-primary" onClick={apply}>
+            <button className="btn btn-primary" onClick={() => void apply()}>
               <ExternalLink size={13} /> Abrir en Contenedores
             </button>
           )}
           {(action?.kind === "firewall" || action?.kind === "run") && (
-            <button className={DESTRUCTIVE.includes(picked!.id) ? "btn btn-danger" : "btn btn-primary"} onClick={apply} disabled={missingSudo || loading}>
+            <button className={DESTRUCTIVE.includes(picked!.id) ? "btn btn-danger" : "btn btn-primary"} onClick={() => void apply()} disabled={missingSudo || loading}>
               <Play size={13} /> Aplicar
             </button>
           )}

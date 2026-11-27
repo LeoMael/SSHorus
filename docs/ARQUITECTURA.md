@@ -224,7 +224,7 @@ Ventaja: te autenticas una vez, y navegar, subir archivos, medir el servidor y u
 | Carpeta | Qué tiene |
 |---------|-----------|
 | `components/` | La interfaz React de cada dominio (`Sidebar`, `Tabs`, `Session`, `FileExplorer`, `Editor`, `Compare` («Comparar archivos», una pestaña más de archivo), `Terminal`, `TransferPanel`, `FolderSync` («Sincronizar carpeta»: diálogo, franja de las activas encima de las transferencias y su entrada del menú del explorador), `Commands`, `MultiRun`, `Containers`, `Databases`, `Monitor`, `Admin`, `Sudo` (el diálogo de la contraseña de sudo, que usan muchos dominios), `Tunnels`, `GitHub`, `Fleet`, `InfraMap`, `PortClose` («Cerrar puerto», que abren Puertos y el mapa), `Jobs`, `McpActivity`, `McpPairing`, `ProjectAudit` («Auditar proyecto»), `ServerHistory` («Historial» de un servidor), `Settings`, `Diagnostics`, `Welcome`, `About`) y controles genéricos en `components/ui/` (`Modal`, `dialogs`, `AdmModal`, `PopupMenu`, `ContextMenu` —el único menú contextual de la app, con submenús, separadores y aspecto «icons» o «plain»—, `Segmented`, `ColorPicker`, `SettingsKit`, `ServerSelect`, `openLink`…) |
-| `features/` | Organizado 100 % en subcarpetas por dominio (sin archivos sueltos en raíz): lógica pura, scripts remotos, parseadores, flujos interactivos y subdiálogos propios (`admin`, `audit`, `claudeVps`, `commands`, `compare`, `connect`, `containers`, `databases`, `fileExplorer`, `fleet`, `folderSync`, `github`, `infra`, `jobs`, `localterm`, `lock`, `mcp`, `monitor`, `multirun`, `portClose`, `privileges`, `packages`, `profiles`, `reboot`, `schedule`, `serverConfig`, `serverEditor`, `serverHistory`, `services`, `shortcuts`, `sidebar`, `sshkeys`, `sudoRun`, `tabbar`, `terminal`, `tmux`, `tunnels`, `updater`, `vulnscan`, `whatsNew`), cada una con su `index.ts` (ver abajo) |
+| `features/` | Organizado 100 % en subcarpetas por dominio (sin archivos sueltos en raíz): lógica pura, scripts remotos, parseadores, flujos interactivos y subdiálogos propios (`admin`, `audit`, `claudeVps`, `commands`, `compare`, `connect`, `containers`, `databases`, `fileExplorer`, `fleet`, `folderSync`, `github`, `infra`, `jobs`, `localterm`, `lock`, `mcp`, `monitor`, `multirun`, `portClose`, `privileges`, `procManager`, `packages`, `profiles`, `reboot`, `schedule`, `serverConfig`, `serverEditor`, `serverHistory`, `services`, `shortcuts`, `sidebar`, `sshkeys`, `sudoRun`, `tabbar`, `terminal`, `tmux`, `tunnels`, `updater`, `vulnscan`, `whatsNew`), cada una con su `index.ts` (ver abajo) |
 | `stores/` | Estado global con zustand: `profiles`, `settings`, `tabs`, `transfers`, `terminalBus`, `toasts`, `ui`, `jobs` (tareas en segundo plano, con lo puro en `jobsState`), `sessionState` (archivos sin guardar y carpeta de cada sesión), `settingsNav` (abrir Ajustes en una sección), `appTheme` (apariencia efectiva) y `shortcutKeys` (acciones y combinaciones de los atajos, puras) |
 | `api/` | La única puerta al motor (ningún componente ni feature llama a `invoke()` directamente): un archivo por módulo (`ssh.ts`, `sftp.ts`, `snippets.ts`, `audit.ts`, `vulnscan.ts`…), `core.ts` (llamada y errores) y `types.ts` (espejo exacto de `types.rs`) |
 | `windows/` | La ventana de editor aparte (sus eventos con la principal, en `components/Editor/editorWindowBus.ts`) |
@@ -281,13 +281,19 @@ Una sola regla para decidir dónde poner un archivo nuevo de la interfaz:
   Administración), se sube a `features/firewall/`. **Pendiente:** «Cerrar puerto» ya usa su parte de bloquear un
   puerto (`block.ts`), así que la próxima vez que se toque conviene subirlo a `features/firewall/`.
 - **«Cerrar puerto»** (`features/portClose/`): `opener.ts` decide quién abre el puerto (SSH, contenedor de Docker o
-  Podman con o sin root, servicio de systemd del sistema o de un usuario, programa suelto o «no se ve»);
+  Podman con o sin root, app de pm2 —`pm2.ts`, nunca `kill`—, servicio de systemd del sistema o de un usuario,
+  programa suelto o «no se ve»);
   `options.ts` qué formas de cerrarlo funcionan de verdad y la explicación en una o dos frases (Docker y Podman con
   root se saltan el cortafuegos); `commands.ts` los comandos (como el dueño del servicio o del contenedor);
   `job.ts` lee el cortafuegos y los contenedores de todos los dueños y lo aplica: el cortafuegos con su tarea a
   prueba (`startFirewallChange`), lo demás con `startJob` + `runElevated` y `ownerWrap`. Nunca ofrece cerrar el
   puerto de SSH. La interfaz (`components/PortClose/`) la abren Administración → Puertos y el nodo de un puerto del
   mapa.
+- **Gestores de procesos** (`features/procManager/`): quién lanzó cada programa que escucha (`launcher.ts`: pm2,
+  screen, tmux o nohup; lo lee el script de Puertos por cada PID) y las apps de pm2 de cada usuario (`pm2Script.ts`,
+  `pm2Parse.ts`, `pm2Read.ts`): se leen como su dueño, `pm2 jlist` solo si su daemon ya está en marcha y pasado por
+  `node` en el servidor para que el entorno de las apps (contraseñas) no salga. Lo usan Puertos, el mapa, «Cerrar
+  puerto» y Servicios → «Apps de pm2» (`features/services/pm2.ts`, `components/Admin/services/Pm2*.tsx`).
 - **Historial por servidor** (`features/serverHistory/`): la línea de tiempo no copia datos, **lee cada registro en su
   sitio** y los junta (`timeline.ts`): Administración (`features/admin/history.ts`, `localStorage`), el registro del
   asistente (`mcp-audit.jsonl`, comando `mcp_activity_for_server`), auditorías y escáner (sus historiales del motor) y

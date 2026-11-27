@@ -1,6 +1,7 @@
 // Mapa de infraestructura: de lo leído en cada servidor (puertos, sitios web, contenedores, conexiones)
 // a un grafo de nodos y aristas. Tipos y filtros en graphTypes.ts; upstreams/enlaces en graphLinks.ts.
 import { WELL_KNOWN } from "../admin/ports";
+import { launcherLabel } from "../procManager/launcher";
 import { resolveOwner, sortOwners, SYSTEM_OWNER, webServerOwner } from "./owner";
 import { resolveUpstreamsAndCross } from "./graphLinks";
 import { firewallStateText } from "./parse";
@@ -149,11 +150,14 @@ export function buildGraph(snaps: ServerSnapshot[], now = Date.now()): InfraGrap
     for (const p of s.ports?.ports ?? []) {
       const owner = ownerOfUser(p.user);
       const proc = p.procs[0]?.name ?? null;
+      // «pm2: api», «tmux «web»»…: quién lo lanzó, si no es un servicio normal.
+      const via = launcherLabel(p.launcher);
+      const pm2App = p.launcher?.kind === "pm2" ? p.launcher.app : null;
       const ctr = containerFor(p, s.containers);
       let n: MapNode;
       if (ctr && (!proc || PLUMBING_RE.test(proc) || p.container)) {
         n = ctrNode.get(ctr)!;
-      } else if (p.unit) {
+      } else if (p.unit && p.launcher?.kind !== "pm2") {
         const userUnit = p.userUnit || (!!p.user && !!s.userServices[p.user]?.includes(p.unit));
         const unitOwner = resolveOwner({ kind: "unit", scope: userUnit ? "user" : "system", user: p.user }, ctx);
         const name = proc ?? p.unit.replace(/\.service$/, "");
@@ -165,29 +169,29 @@ export function buildGraph(snaps: ServerSnapshot[], now = Date.now()): InfraGrap
           kind: kind === "process" ? "service" : kind,
           layer: kind === "proxy" ? 3 : kind === "db" ? 6 : 5,
           label: p.unit.replace(/\.service$/, ""),
-          sub: proc && proc !== p.unit.replace(/\.service$/, "") ? proc : "systemd",
+          sub: via ?? (proc && proc !== p.unit.replace(/\.service$/, "") ? proc : "systemd"),
           health: "ok",
           group: null,
           localOnly: true,
-          details: [["Servicio", p.unit], ...(proc ? [["Proceso", proc] as [string, string]] : []), ["Usuario", p.user ?? "?"]],
+          details: [["Servicio", p.unit], ...(proc ? [["Proceso", proc] as [string, string]] : []), ...(via ? [["Lanzado por", via] as [string, string]] : []), ["Usuario", p.user ?? "?"]],
           nav: { kind: "ports", port: p.port },
         });
       } else {
         const name = proc ?? "";
         const kind = classify(name, p.port);
-        const label = proc ?? WELL_KNOWN[p.port] ?? "¿?";
+        const label = pm2App ?? proc ?? WELL_KNOWN[p.port] ?? "¿?";
         n = add({
-          id: nid(proc ? `proc:${owner}:${proc}` : `proc:?:${p.proto}:${p.port}`),
+          id: nid(proc ? `proc:${owner}:${proc}${pm2App ? `:${pm2App}` : ""}` : `proc:?:${p.proto}:${p.port}`),
           server: sid,
           owner,
           kind,
           layer: kind === "proxy" ? 3 : kind === "db" ? 6 : 5,
           label,
-          sub: proc ? "proceso" : "sin permiso para ver el proceso",
+          sub: via ?? (proc ? "proceso" : "sin permiso para ver el proceso"),
           health: proc ? "ok" : "warn",
           group: null,
           localOnly: true,
-          details: [["Proceso", proc ?? "?"], ["Usuario", p.user ?? "?"]],
+          details: [["Proceso", proc ?? "?"], ...(via ? [["Lanzado por", via] as [string, string]] : []), ["Usuario", p.user ?? "?"]],
           nav: { kind: "ports", port: p.port },
         });
       }

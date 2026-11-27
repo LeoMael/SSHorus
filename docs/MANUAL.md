@@ -550,7 +550,7 @@ instalar nada en tu PC. Solo lee: no cambia ni consulta datos.
 
 Un puerto está abierto porque un programa lo escucha. Se puede cerrar de dos formas: **bloquearlo en el
 cortafuegos** (el programa sigue funcionando dentro del servidor, pero desde fuera ya no se llega) o **parar lo
-que lo abre** (un servicio, un programa o un contenedor).
+que lo abre** (un servicio, un programa, una app de pm2 o un contenedor).
 
 - En **Puertos**, el botón **⊘** de la fila (o clic derecho → **Cerrar…**); en el **mapa**, clic en un puerto →
   **Cerrar…**. Solo sale en los puertos expuestos (los «Solo local» ya no se ven desde fuera).
@@ -558,7 +558,14 @@ que lo abre** (un servicio, un programa o un contenedor).
   recomendada marcada:
   - **Servicio** (nginx, …): bloquearlo en el cortafuegos, **Parar el servicio** (vuelve al reiniciar) o **Parar y
     desactivar** (ya no arranca).
-  - **Programa suelto**: bloquearlo en el cortafuegos o **Terminar el programa**.
+  - **Programa suelto**: bloquearlo en el cortafuegos o **Terminar el programa**. Si corre dentro de una sesión
+    de **screen** o **tmux** (o se lanzó con **nohup**), te lo dice: al terminarlo, la sesión sigue abierta, pero
+    nada lo vuelve a arrancar.
+  - **App de pm2** (Node): terminarla con `kill` no sirve, porque pm2 la vuelve a arrancar enseguida. Se ofrece
+    bloquearla en el cortafuegos, **Parar la app en pm2** (`pm2 stop`: vuelve al reiniciar el servidor si está en
+    la lista guardada) o **Quitar la app de pm2** (`pm2 delete` + `pm2 save`: ya no vuelve; pide confirmación).
+    Si es de otro usuario se hace como él, con sudo. Si pm2 arranca con el servidor (`pm2-<usuario>`), no pares
+    ese servicio: pararía **todas** sus apps.
   - **Contenedor de Docker o de Podman con root**: publican el puerto **saltándose el cortafuegos**, así que
     bloquearlo ahí no basta. Lo mejor es **Publicarlo solo en local** (en el compose, `"8080:80"` pasa a
     `"127.0.0.1:8080:80"`: **Abrir en Contenedores** y **Editar compose**) o **Parar el contenedor**.
@@ -584,6 +591,22 @@ arrancarlo, pararlo o reiniciarlo con un botón.
 - **SSH** se marca: pararlo o desactivarlo pide escribir **CAMBIAR** y avisa de que te quedas fuera; reiniciarlo
   comprueba antes la configuración (`sshd -t`).
 - Sin systemd ni OpenRC dice **No aplica**. En OpenRC (Alpine) no hay registro por servicio.
+
+**Apps de pm2 (Node):** en el mismo selector de arriba, **Apps de pm2 (Node)**.
+
+- Un bloque por usuario que usa pm2 (con sudo, todos; sin él, el tuyo): si su pm2 está **en marcha** y si
+  **arranca con el servidor**. Cada app con su estado (**En marcha**, **Parada**, **Caída**), reinicios, CPU,
+  memoria, puerto (si se sabe) y carpeta. Las apps en modo cluster salen en una fila con sus copias (×2).
+- Botones: **Arrancar**, **Parar**, **Reiniciar** y **Quitar de pm2** (borra la app y guarda la lista; pide
+  escribir **CAMBIAR**), y 📜 para ver sus últimas 200 líneas de registro. **Guardar la lista** (`pm2 save`) deja
+  lo que está en marcha como lo que vuelve al reiniciar. Antes ves el comando exacto; las de otro usuario van como
+  él, con sudo.
+- Si pm2 **no arranca con el servidor**, lo avisa y te enseña el comando que imprime `pm2 startup` para copiarlo
+  y ejecutarlo tú (necesita sudo); después, **Guardar la lista**. Si pm2 está parado (p. ej. tras un reinicio),
+  ves su lista guardada y **Arrancar pm2 con lo guardado** (`pm2 resurrect`).
+- Leer nunca arranca pm2: si su daemon está parado, solo se lee la lista guardada. El entorno de las apps (donde
+  suele haber contraseñas) no sale del servidor.
+- En **Puertos** y en el **mapa**, un puerto de una app de pm2 dice «pm2: <app>» (o «tmux «sesión»», «nohup»…).
 
 ### Paquetes
 

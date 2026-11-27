@@ -4,6 +4,7 @@ import type { Cmd } from "../containers/shell";
 import type { Engine } from "../containers/types";
 import type { FoundContainer } from "../containers/readAll";
 import type { FwPlan } from "../infra/firewall/commands";
+import type { Launcher, Pm2App, Pm2Target } from "../procManager";
 
 /** Quién tiene el puerto abierto (escuchando). */
 export type PortOpener =
@@ -16,6 +17,22 @@ export type PortOpener =
   | { kind: "container"; name: string | null; engine: Engine | null; rootless: boolean | null; ctr: FoundContainer | null }
   /** Un servicio de systemd (del sistema o de `systemctl --user` de un usuario). */
   | { kind: "service"; unit: string; userUnit: boolean; user: string | null }
+  /**
+   * Una app de pm2 (Node): si se termina, pm2 la vuelve a arrancar. `app`/`ids`: la app y todas sus
+   * copias (null/[] si no se pudo saber cuál); `candidates`: las apps en modo cluster que podrían ser;
+   * `target`: cómo ejecutar pm2 como su dueño (null = no se pudo leer, ver `readError`).
+   */
+  | {
+      kind: "pm2";
+      user: string | null;
+      launcher: Extract<Launcher, { kind: "pm2" }>;
+      procs: PortProc[];
+      app: Pm2App | null;
+      ids: number[];
+      candidates: string[];
+      target: Pm2Target | null;
+      readError: string | null;
+    }
   /** Un programa suelto (sin servicio ni contenedor). */
   | { kind: "process"; procs: PortProc[]; user: string | null }
   /** No se ve el programa (sin sudo solo se ven los propios). */
@@ -36,7 +53,7 @@ export type CloseAction =
   /** Solo se explica cómo hacerlo (SSHorus no puede hacerlo solo). */
   | { kind: "hint"; hint: string };
 
-export type CloseOptionId = "firewall" | "stop" | "disable" | "kill" | "ctr-stop" | "ctr-local";
+export type CloseOptionId = "firewall" | "stop" | "disable" | "kill" | "ctr-stop" | "ctr-local" | "pm2-stop" | "pm2-delete";
 
 export interface CloseOption {
   id: CloseOptionId;

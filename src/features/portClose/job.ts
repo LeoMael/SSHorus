@@ -1,6 +1,6 @@
 // «Cerrar puerto»: leer lo necesario (cortafuegos y contenedores de todos los dueños) y aplicar la forma
 // elegida como tarea en segundo plano. El cortafuegos va por su propia tarea a prueba (vuelta atrás
-// programada y prueba de una conexión SSH nueva); parar un servicio, programa o contenedor, por esta.
+// programada y prueba de una conexión SSH nueva); parar un servicio, programa, app de pm2 o contenedor, por esta.
 import type { PortsResult } from "../admin/ports";
 import { sshListenPorts } from "../audit/fixSafety";
 import { readAllContainers, type FoundContainer } from "../containers/readAll";
@@ -12,6 +12,7 @@ import { startFirewallChange } from "../infra/firewall/job";
 import type { FwReport } from "../infra/firewall/types";
 import { runElevated, startJob } from "../jobs";
 import { failureText, succeeded, type Elevation } from "../privileges";
+import { readPm2, type Pm2User } from "../procManager";
 import { errorMessage } from "../../api/core";
 import type { CloseAction, CloseStep } from "./types";
 
@@ -24,6 +25,8 @@ export interface CloseContext {
   firewallError: string | null;
   guard: SshGuard;
   containers: FoundContainer[];
+  /** Apps de pm2 de los dueños de los puertos que lanza pm2. */
+  pm2: Pm2User[];
 }
 
 export interface ReadOpts {
@@ -37,15 +40,17 @@ export interface ReadOpts {
 
 export async function readCloseContext(sessionId: string, o: ReadOpts): Promise<CloseContext> {
   const notes: string[] = [];
-  const [fw, containers] = await Promise.all([
+  const pm2Owners = [...new Set((o.ports?.ports ?? []).flatMap((p) => (p.launcher?.kind === "pm2" && p.user ? [p.user] : [])))];
+  const [fw, containers, pm2] = await Promise.all([
     readFirewall(sessionId, o.elevation, o.profilePort, o.ports).then(
       (r) => ({ r, error: r.sudoError }),
       (e) => ({ r: null, error: errorMessage(e) }),
     ),
     readAllContainers(sessionId, o.isRoot ? NONE : o.elevation, o.me, o.isRoot, notes).catch(() => []),
+    pm2Owners.length ? readPm2(sessionId, { elevation: o.elevation, only: pm2Owners }).then((r) => r.users, () => []) : [],
   ]);
   const guard = fw.r?.guard ?? sshGuard(null, o.profilePort, sshListenPorts(o.ports, o.profilePort));
-  return { firewall: fw.r?.report ?? null, firewallError: fw.error, guard, containers };
+  return { firewall: fw.r?.report ?? null, firewallError: fw.error, guard, containers, pm2 };
 }
 
 /** Hace falta sudo para algún paso. */

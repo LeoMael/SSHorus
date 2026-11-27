@@ -1,11 +1,15 @@
 // Puertos en escucha del servidor (TCP/UDP) con su proceso, usuario, servicio systemd o contenedor.
 // Funciones puras: script de lectura y parseo de `ss -tulpn` o, si no hay ss, `netstat -tulpn`.
 import { parseAddr, splitSections } from "../../lib/remote";
+import { LAUNCHER_FIELDS, LAUNCHER_SH, launcherLabel, parseLauncher, type Launcher } from "../procManager/launcher";
+import { WELL_KNOWN } from "./wellKnownPorts";
+
+export { WELL_KNOWN };
 
 /**
  * Script de lectura. Con root/sudo `ss -p` muestra el proceso de todos los puertos; sin privilegios,
- * solo el de los propios. Secciones: @@tool (ss|netstat|none), @@listen, @@procs («pid|usuario|cgroup»),
- * @@ctr («id nombre» de Podman/Docker).
+ * solo el de los propios. Secciones: @@tool (ss|netstat|none), @@listen, @@procs («pid|usuario|cgroup|ámbito»
+ * y quién lo lanzó, `LAUNCHER_FIELDS`), @@ctr («id nombre» de Podman/Docker).
  */
 export const PORTS_SCRIPT = [
   // En Debian/Ubuntu /usr/sbin no está en el PATH de los usuarios normales.
@@ -22,7 +26,8 @@ export const PORTS_SCRIPT = [
   "  c=$(grep -oE '[^/]+\\.(service|scope)' /proc/$p/cgroup 2>/dev/null | tail -n1)",
   // Bajo user@<uid>.service: servicio de `systemctl --user`, no del sistema.
   "  s=system; grep -q 'user@[0-9]*\\.service' /proc/$p/cgroup 2>/dev/null && s=user",
-  '  echo "$p|$u|$c|$s"',
+  ...LAUNCHER_SH,
+  `  echo "$p|$u|$c|$s${LAUNCHER_FIELDS}"`,
   "done",
   "echo @@ctr",
   "TO=''; command -v timeout >/dev/null 2>&1 && TO='timeout 5'",
@@ -58,47 +63,14 @@ export interface ListenPort {
   userUnit?: boolean;
   /** Nombre del contenedor (o id corto si no se encontró el nombre). */
   container: string | null;
+  /** Lo lanzó pm2, screen, tmux o nohup (solo si es el caso). */
+  launcher?: Launcher;
 }
 
 export interface PortsResult {
   tool: "ss" | "netstat" | "none";
   ports: ListenPort[];
 }
-
-/** Servicios habituales por puerto, solo como pista cuando no se sabe el proceso. */
-export const WELL_KNOWN: Record<number, string> = {
-  21: "FTP",
-  22: "SSH",
-  25: "SMTP",
-  53: "DNS",
-  80: "HTTP",
-  110: "POP3",
-  111: "rpcbind",
-  123: "NTP",
-  143: "IMAP",
-  443: "HTTPS",
-  465: "SMTPS",
-  587: "SMTP (envío)",
-  631: "Impresión (CUPS)",
-  993: "IMAPS",
-  995: "POP3S",
-  2019: "Caddy (admin)",
-  2049: "NFS",
-  3000: "App web (Node, Grafana…)",
-  3306: "MySQL / MariaDB",
-  5353: "mDNS",
-  5432: "PostgreSQL",
-  5672: "RabbitMQ",
-  6379: "Redis",
-  8080: "HTTP alternativo",
-  8443: "HTTPS alternativo",
-  9000: "PHP-FPM / Portainer",
-  9090: "Cockpit / Prometheus",
-  9100: "Node exporter",
-  9200: "Elasticsearch",
-  11211: "Memcached",
-  27017: "MongoDB",
-};
 
 function isLoopback(ip: string): boolean {
   return ip.startsWith("127.") || ip === "::1" || ip.toLowerCase().startsWith("::ffff:127.") || ip === "localhost";
@@ -168,13 +140,14 @@ export interface ProcInfo {
   userUnit: boolean;
   /** Id (largo o corto) del contenedor al que pertenece. */
   containerId: string | null;
+  launcher: Launcher | null;
 }
 
-/** «pid|usuario|cgroup|system o user» → datos del proceso. */
+/** «pid|usuario|cgroup|system o user|…quién lo lanzó» → datos del proceso. */
 export function parseProcs(lines: string[]): Map<number, ProcInfo> {
   const out = new Map<number, ProcInfo>();
   for (const line of lines) {
-    const [pidS, user = "", cg = "", scope = ""] = line.split("|");
+    const [pidS, user = "", cg = "", scope = "", ...rest] = line.split("|");
     if (!/^\d+$/.test(pidS)) continue;
     let unit: string | null = null;
     let containerId: string | null = null;
@@ -182,7 +155,8 @@ export function parseProcs(lines: string[]): Map<number, ProcInfo> {
     if (c) containerId = c[1];
     // user@1000.service es el gestor de servicios del usuario, no un servicio concreto.
     else if (cg.endsWith(".service") && !/^user@\d+\.service$/.test(cg)) unit = cg;
-    out.set(Number(pidS), { user: user && user !== "UNKNOWN" ? user : null, unit, userUnit: unit !== null && scope === "user", containerId });
+    const launcher = containerId ? null : parseLauncher(Number(pidS), rest, cg);
+    out.set(Number(pidS), { user: user && user !== "UNKNOWN" ? user : null, unit, userUnit: unit !== null && scope === "user", containerId, launcher });
   }
   return out;
 }
@@ -232,6 +206,7 @@ export function parsePorts(stdout: string): PortsResult {
       unit: info?.unit ?? null,
       ...(info?.userUnit ? { userUnit: true } : {}),
       container: info?.containerId ? containerName(info.containerId, ctr) : null,
+      ...(info?.launcher ? { launcher: info.launcher } : {}),
     });
   }
   ports.sort((x, y) => x.port - y.port || x.proto.localeCompare(y.proto) || x.family - y.family || x.ip.localeCompare(y.ip));
@@ -273,7 +248,7 @@ export function isLocalHost(host: string): boolean {
 
 /**
  * ¿El puerto coincide con la búsqueda? «:80» es exactamente el puerto 80; cualquier otro texto se busca
- * en el puerto, la dirección, los procesos y sus PID, el usuario, el servicio, el contenedor y el nombre
+ * en el puerto, la dirección, los procesos y sus PID, el usuario, el servicio, el contenedor, quién lo lanzó (pm2…) y el nombre
  * habitual del puerto.
  */
 export function matchPort(p: ListenPort, query: string): boolean {
@@ -289,6 +264,7 @@ export function matchPort(p: ListenPort, query: string): boolean {
     p.unit ?? "",
     p.container ?? "",
     WELL_KNOWN[p.port] ?? "",
+    launcherLabel(p.launcher) ?? "",
     ...p.procs.flatMap((x) => [x.name, String(x.pid)]),
   ];
   return hay.some((h) => h.toLowerCase().includes(q));

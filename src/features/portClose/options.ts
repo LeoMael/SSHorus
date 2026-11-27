@@ -4,7 +4,9 @@ import { WELL_KNOWN, type ListenPort } from "../admin/ports";
 import { ownerKey } from "../containers/owner";
 import { blockPort } from "../infra/firewall/block";
 import type { FwReport } from "../infra/firewall/types";
+import { launcherWhere } from "../procManager";
 import { containerStopStep, killStep, localPublish, mappingFor, unitStep } from "./commands";
+import { pm2AppName, pm2Blocked, pm2DeleteStep, pm2Explain, pm2StopStep } from "./pm2";
 import type { CloseAction, CloseOption, CloseOptionId, ClosePlan, CloseStep, PortOpener } from "./types";
 
 export interface CloseInput {
@@ -50,8 +52,13 @@ function explainText(i: CloseInput): string {
       return `Este puerto lo publica ${ctrLabel(o)}. ${GENERAL}`;
     case "service":
       return `Lo escucha el servicio «${o.unit.replace(/\.service$/, "")}» (systemd). ${GENERAL}`;
-    case "process":
-      return `Lo escucha el programa «${o.procs[0].name}» (PID ${o.procs[0].pid}), que no es un servicio. ${GENERAL}`;
+    case "pm2":
+      return pm2Explain(o, i.port.unit);
+    case "process": {
+      const l = i.port.launcher;
+      const where = l && l.kind !== "pm2" ? `: corre ${launcherWhere(l, o.user)}` : "";
+      return `Lo escucha el programa «${o.procs[0].name}» (PID ${o.procs[0].pid}), que no es un servicio${where}. ${GENERAL}`;
+    }
     default:
       return `${WHY_OPEN}, pero no se ve cuál (sin sudo solo se ven los tuyos): por ahora solo se puede bloquear en el cortafuegos.`;
   }
@@ -120,6 +127,37 @@ function serviceOptions(i: CloseInput, o: Extract<PortOpener, { kind: "service" 
   ];
 }
 
+function pm2Options(o: Extract<PortOpener, { kind: "pm2" }>): CloseOption[] {
+  const blocked = pm2Blocked(o);
+  const name = pm2AppName(o) ?? "la app";
+  return [
+    option(
+      "pm2-stop",
+      "Parar la app en pm2",
+      "Deja de escuchar ya. Vuelve a arrancar si el servidor se reinicia y la lista guardada de pm2 (pm2 save) la tiene.",
+      run([pm2StopStep(o)], `App «${name}» parada en pm2.`),
+      blocked,
+    ),
+    option(
+      "pm2-delete",
+      "Quitar la app de pm2",
+      "La para, la borra de la lista de pm2 y guarda la lista: ya no vuelve al reiniciar. Para recuperarla hay que añadirla otra vez (pm2 start).",
+      run([pm2DeleteStep(o)], `App «${name}» quitada de pm2.`),
+      blocked,
+    ),
+  ];
+}
+
+/** Qué pasa al terminar un programa suelto, según quién lo lanzó. */
+function killText(i: CloseInput): string {
+  const l = i.port.launcher;
+  if (l?.kind === "screen" || l?.kind === "tmux") {
+    return `Deja de escuchar ya. La sesión de ${l.kind} sigue abierta, pero nada vuelve a arrancar el programa (salvo que alguien lo lance otra vez en ella).`;
+  }
+  if (l?.kind === "nohup") return "Deja de escuchar ya y nada lo vuelve a arrancar (hasta que alguien lo lance otra vez).";
+  return "Deja de escuchar ya. Si algo lo vuelve a arrancar (o al reiniciar el servidor), el puerto se vuelve a abrir.";
+}
+
 /** Las formas de cerrar el puerto, la recomendada primero. */
 export function closeOptions(i: CloseInput): ClosePlan {
   const explain = explainText(i);
@@ -129,13 +167,14 @@ export function closeOptions(i: CloseInput): ClosePlan {
   let rest: CloseOption[] = [];
   if (o.kind === "container") rest = containerOptions(i, o);
   else if (o.kind === "service") rest = serviceOptions(i, o);
+  else if (o.kind === "pm2") rest = pm2Options(o);
   else if (o.kind === "process") {
     const name = o.procs[0].name;
     rest = [
       option(
         "kill",
         "Terminar el programa",
-        "Deja de escuchar ya. Si algo lo vuelve a arrancar (o al reiniciar el servidor), el puerto se vuelve a abrir.",
+        killText(i),
         run([killStep(o.procs.map((p) => p.pid), o.user, i.me)], `Programa «${name}» terminado.`),
       ),
     ];

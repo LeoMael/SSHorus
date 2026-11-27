@@ -1,6 +1,7 @@
 // Sub-pestaña «Servicios»: los servicios del sistema (systemd u OpenRC) o los `--user` de un usuario, con
 // su estado (activo, caído, parado), si arrancan solos al encender, su registro y los botones para
-// arrancar, parar, reiniciar o activarlos. Cada cambio enseña antes su comando exacto.
+// arrancar, parar, reiniciar o activarlos. Cada cambio enseña antes su comando exacto. En el mismo selector,
+// «Apps de pm2» enseña las apps de Node que lleva pm2 (Pm2Pane).
 import { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, RefreshCw, ScrollText, Server } from "lucide-react";
 import type { ConfigChange } from "../../../features/serverConfig";
@@ -22,9 +23,10 @@ import {
 import { useAdmin } from "../context";
 import { ConfigChangeDialog } from "../config/ConfigChangeDialog";
 import { useTabRead } from "../useTabRead";
+import { Pm2Pane } from "./Pm2Pane";
 import { ServiceLogsDialog } from "./ServiceLogsDialog";
 import { ServicesTable } from "./ServicesTable";
-import { ServicesToolbar, type StateFilter } from "./ServicesToolbar";
+import { PM2_SCOPE, ScopeSelect, ServicesToolbar, type StateFilter } from "./ServicesToolbar";
 import "../audit/AuditFix.css";
 import "../AdminOps.css";
 
@@ -70,6 +72,14 @@ export function ServicesTab() {
 
   const loading = user ? usr.loading : sys.loading;
   const error = user ? usr.error ?? usr.data?.error ?? null : sys.error;
+
+  if (scope === PM2_SCOPE) {
+    return (
+      <div className="adm-pane svc-root">
+        <Pm2Pane scopeSelect={<ScopeSelect humans={data?.humans ?? []} me={data?.me ?? null} scope={scope} onScope={pick} />} />
+      </div>
+    );
+  }
 
   return (
     <div className="adm-pane svc-root">
