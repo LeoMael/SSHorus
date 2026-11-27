@@ -44,8 +44,11 @@ usuario en `~/Applications`). La etiqueta `v1.0.0-beta.4` quedó solo en local, 
      `10e7c66..eb4d25e`, 8 arreglos) y etiquetada **beta.6**. **Tanda 8 hecha (27/11)**: mapa, comparar archivos, historial por servidor,
      sincronizar carpeta, más Administración (servicios, paquetes, tareas) y arrastre directo en Windows (experimental;
      macOS diseñado, falta dependencia). Revisada (`/code-review` del lote `a1675ca..c21321b`, 3 arreglos) y
-     etiquetada **beta.7**. **Siguiente:** pruebas a mano del usuario de todo lo «falta probar a mano» → arreglos →
-     **1.0.0** (quitar `bundle.windows.wix.version`) → beta.6 y beta.7; al final pruebas a mano y **1.0.0** (quitar
+     etiquetada **beta.7**. Subida e instalada en el PC del usuario. Después, en `main` sin
+     subir (saldrá en la beta.8 o la 1.0.0): arreglos de las revisiones (enlaces simbólicos de sincronizar carpeta,
+     cortafuegos con `systemd-run`, openSUSE `targetpw`…), **apps de pm2** (detectar, pararlas, «Cerrar puerto») y el
+     host al lado del nombre propio de la máquina. **Siguiente:** pruebas a mano del usuario de todo lo «falta probar
+     a mano» y el **retraso de la terminal** (anotado) → arreglos → **1.0.0** (quitar `bundle.windows.wix.version`) → beta.6 y beta.7; al final pruebas a mano y **1.0.0** (quitar
      `bundle.windows.wix.version`).
   5. **Arreglos de las revisiones (27/11), sin subir:** casi todo lo de las líneas «Pendiente de la revisión…» de
      «Deuda técnica» (sincronizar carpeta y enlaces, cortafuegos, sitios web, despliegue, auditoría programada,
