@@ -13,6 +13,7 @@ use reqwest::Url;
 use super::super::pairing::token;
 use super::clients::{self, ClientInfo, RegistrationError, RegistrationRequest};
 use super::lock;
+use super::public_addr::resolve_public;
 use crate::storage::fsutil;
 
 pub const FILE_NAME: &str = "mcp-oauth-registrations.json";
@@ -30,12 +31,14 @@ pub trait DocFetcher: Send + Sync + 'static {
     fn fetch<'a>(&'a self, url: &'a Url) -> BoxFuture<'a, Result<Vec<u8>, String>>;
 }
 
-/// Por HTTPS, sin seguir redirecciones, con tiempo y tamaño máximos.
+/// Por HTTPS, sin seguir redirecciones, con tiempo y tamaño máximos, y solo de direcciones públicas.
 pub struct HttpsFetcher;
 
 async fn fetch_https(url: &Url) -> Result<Vec<u8>, String> {
+    let (host, addr) = resolve_public(url).await?;
     let client = reqwest::Client::builder()
         .https_only(true)
+        .resolve(&host, addr)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(FETCH_TIMEOUT)
         .user_agent(concat!("SSHorus/", env!("CARGO_PKG_VERSION")))

@@ -3,14 +3,14 @@
 import { snippets } from "../../api/snippets";
 import type { ExecResult } from "../../api/types";
 import { splitSections } from "../../lib/remote";
-import { buildExec, elevationFailure, elevationFailureMessage, type Elevation, type ElevationFailure } from "./elevate";
+import { asksRootPassword, buildExec, elevationFailure, elevationFailureMessage, ROOT_PW_TEXT, type Elevation, type ElevationFailure } from "./elevate";
 import { forgetSudo, sudoRejected } from "./sudo";
 
 /** Error de elevación (contraseña de sudo incorrecta, sudo denegado…). */
 export class ElevationError extends Error {
   failure: ElevationFailure;
-  constructor(failure: ElevationFailure) {
-    super(elevationFailureMessage(failure));
+  constructor(failure: ElevationFailure, message = elevationFailureMessage(failure)) {
+    super(message);
     this.name = "ElevationError";
     this.failure = failure;
   }
@@ -43,7 +43,7 @@ export async function runScript(
     // «failed» para que el panel muestre el aviso y no se vuelva a probar sola (cada intento cuenta para sudo).
     if (f === "bad-password") sudoRejected(sessionId);
     else if (f === "denied") forgetSudo(sessionId);
-    throw new ElevationError(f);
+    throw new ElevationError(f, f === "bad-password" && asksRootPassword(r.stderr) ? ROOT_PW_TEXT : undefined);
   }
   return r;
 }

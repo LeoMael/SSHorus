@@ -209,6 +209,18 @@ function vars(tag: string): string {
  */
 const TAKE = 'rm "$M" 2>/dev/null';
 
+/**
+ * Lanza `$REV` aparte. Con systemd (y como root) en su propia unidad: con `KillUserProcesses=yes`, al
+ * cortarse la sesión SSH se matan todos sus procesos, también los de `setsid`. Sin systemd, o si
+ * `systemd-run` falla (versiones viejas sin `--collect`), `setsid`/`nohup` como antes.
+ */
+const DETACH = [
+  `if [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 &&`,
+  `  systemd-run --quiet --collect --setenv=M="$M" --setenv=FWSAVE="$FWSAVE" --setenv=PATH="$PATH" sh -c "$REV" >/dev/null 2>&1 </dev/null; then :`,
+  `elif command -v setsid >/dev/null 2>&1; then setsid sh -c "$REV" >/dev/null 2>&1 </dev/null &`,
+  `else nohup sh -c "$REV" >/dev/null 2>&1 </dev/null & fi`,
+].join("\n");
+
 /** Sin prueba: se ejecutan uno tras otro y se para en el primero que falle. */
 export function directScript(plan: FwPlan): string {
   return [PATH_LINE, plan.apply.join(" && ")].join("\n");
@@ -228,7 +240,7 @@ export function trialScript(plan: FwPlan, tag: string, secs = TRIAL_SECS): strin
     ...(plan.alreadyIf ? [`if ${plan.alreadyIf} >/dev/null 2>&1; then echo 'Ya estaba así: no se cambia nada.' >&2; exit 4; fi`] : []),
     `touch "$M" || exit 1`,
     `REV=${shQuote(later)}`,
-    `if command -v setsid >/dev/null 2>&1; then setsid sh -c "$REV" >/dev/null 2>&1 </dev/null & else nohup sh -c "$REV" >/dev/null 2>&1 </dev/null & fi`,
+    DETACH,
     `{ ${plan.apply.join(" && ")}; } || { echo 'Falló: se deshace el cambio' >&2; ${TAKE} && { ${revert}; }; exit 1; }`,
   ].join("\n");
 }

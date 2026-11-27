@@ -48,7 +48,7 @@ const { join } = await nodeModule("node:path");
 const { tmpdir } = await nodeModule("node:os");
 const { execFileSync } = await nodeModule("node:child_process");
 const rust: string = readFileSync("src-tauri/src/localterm/claude_vps/scripts.rs", "utf8");
-for (const p of [layout.TOKEN_FILE, layout.ENV_FILE, layout.SESSION_MARK, layout.BACKUP_FILE, layout.CREDS_FILE, layout.FISH_FILE]) {
+for (const p of [layout.TOKEN_FILE, layout.TOKEN_TMP, layout.CREATED_PREFIX, layout.ENV_FILE, layout.SESSION_MARK, layout.BACKUP_FILE, layout.CREDS_FILE, layout.FISH_FILE]) {
   ok(rust.includes(p.split("/").pop() ?? "?"), `el motor escribe ${p}`);
 }
 ok(rust.includes(layout.RC_MARK) && rust.includes(".config/sshorus"), "misma marca y carpeta en el motor");
@@ -71,6 +71,9 @@ try {
   const line = `if [ -r x ]; then . x; fi ${layout.RC_MARK}`;
   writeFileSync(join(home, ".bashrc"), `alias ll=ls\n${line}\nexport A=1\n`);
   writeFileSync(join(home, ".profile"), `${line}\n`);
+  writeFileSync(join(home, ".zshrc"), `${line}\n`);
+  writeFileSync(join(home, ".config/sshorus/claude-creado-.zshrc"), "");
+  writeFileSync(join(home, ".config/sshorus/claude-token.1234"), "LLAVE A MEDIAS");
 
   const before = parseStatus(sh(STATUS_SCRIPT));
   eq([before?.session, before?.token, before?.creds, before?.home], [true, true, true, home], "el estado lo ve todo");
@@ -78,7 +81,8 @@ try {
   eq(parseRemove(sh(REMOVE_SCRIPT)), { session: true, token: true, restored: true }, "quitar dice qué quitó");
   eq(readFileSync(join(home, ".claude/.credentials.json"), "utf8"), "PROPIA", "se repone la sesión que había");
   eq(readFileSync(join(home, ".bashrc"), "utf8"), "alias ll=ls\nexport A=1\n", "solo se quita la línea de SSHorus");
-  eq(readFileSync(join(home, ".profile"), "utf8"), "", "y de .profile");
+  eq(readFileSync(join(home, ".profile"), "utf8"), "", "y de .profile (que ya existía: se queda)");
+  ok(!existsSync(join(home, ".zshrc")), "el .zshrc que creó SSHorus, vacío, se borra");
   ok(!existsSync(join(home, ".config/sshorus")) && !existsSync(join(home, ".config/fish/conf.d/sshorus-claude.fish")), "no queda nada de SSHorus");
 
   // Sin sesión propia: se borra la copiada. Una sesión que no puso SSHorus no se toca.

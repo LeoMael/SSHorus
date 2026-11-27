@@ -74,7 +74,8 @@ echo @@reboot
 if [ -f /var/run/reboot-required ]; then echo required; fi
 echo @@bootid; cat /proc/sys/kernel/random/boot_id 2>/dev/null
 echo @@bootkernel
-if command -v grubby >/dev/null 2>&1; then grubby --default-kernel 2>/dev/null | head -n1; fi
+# Sin root, grubby no puede leer /boot/loader/entries (0700) y puede dar otro kernel: mejor no saberlo.
+if [ "$(id -u)" = 0 ] && command -v grubby >/dev/null 2>&1; then grubby --default-kernel 2>/dev/null | head -n1; fi
 echo @@end
 "#
     )

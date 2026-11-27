@@ -14,6 +14,15 @@ const REBOOT_CHECK: Record<RebootPending, [CheckStatus, string]> = {
 
 // ───────── Actualizaciones ─────────
 
+/**
+ * zypper sale con 103 cuando se actualizó a sí mismo (hay que repetirlo) y con 102 cuando todo fue bien pero
+ * pide reiniciar: ninguno de los dos es un fallo.
+ */
+export function zypperStep(args: string): string {
+  // Con «|| r=$?»: el arreglo corre con `set -e`.
+  return `for i in 1 2; do r=0; zypper -n ${args} || r=$?; [ $r = 103 ] || break; done; [ $r = 0 ] || [ $r = 102 ]`;
+}
+
 function upgradeCommand(mgr: string, securityOnly: boolean): string | null {
   switch (mgr) {
     case "dnf":
@@ -22,7 +31,7 @@ function upgradeCommand(mgr: string, securityOnly: boolean): string | null {
     case "apt":
       return "apt-get update\nDEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade";
     case "zypper":
-      return securityOnly ? "zypper -n refresh\nzypper -n patch --category security" : "zypper -n refresh\nzypper -n update";
+      return `zypper -n refresh\n${zypperStep(securityOnly ? "patch --category security" : "update")}`;
     case "apk":
       return "apk update\napk upgrade";
     default:
@@ -48,7 +57,7 @@ export function updateChecks(ctx: AuditCtx, vuln: AuditInput["vuln"], now: numbe
   } else if (total > 0) {
     const c = upgradeCommand(mgr, false);
     out.push(
-      check("updates.pending", "updates", "Actualizaciones pendientes", "warn", `${plural(total, "paquete por", "paquetes por")} actualizar`, {
+      check("updates.pending", "updates", "Actualizaciones pendientes", "warn", `${plural(total, "paquete por", "paquetes por")} actualizar${sec === null && mgr !== "apk" ? " (no se pudo saber cuántos son de seguridad)" : ""}`, {
         weight: 2,
         fix: c ? fix(c, { note: "Puede reiniciar servicios" }) : null,
       }),

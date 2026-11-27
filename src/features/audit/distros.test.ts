@@ -4,6 +4,7 @@
 //  2. Con sudo y sin registro de entradas (contenedor, Alpine sin syslog): decía «necesita sudo».
 //  3. «1 carpeta personal es visibles» (plural mal hecho).
 import { runChecks } from "./checks";
+import { zypperStep } from "./checksSystem";
 import { AUDIT_SCRIPT } from "./script";
 
 declare const process: { exit(code: number): never };
@@ -39,11 +40,12 @@ const SUSE = [
 const c = audit(SUSE);
 eq(c.get("updates.pending")?.status, "bad", "zypper: hay parches de seguridad");
 eq(c.get("updates.pending")?.detail, "1 actualización de seguridad (3 en total)", "zypper: texto");
-eq(c.get("updates.pending")?.fix?.command, "zypper -n refresh\nzypper -n patch --category security", "zypper: arreglo");
+eq(c.get("updates.pending")?.fix?.command, `zypper -n refresh\n${zypperStep("patch --category security")}`, "zypper: arreglo");
 const upToDate = audit(SUSE.replace("zypper|3|1", "zypper|0|0"));
 eq(upToDate.get("updates.pending")?.status, "ok", "zypper: al día");
-eq(audit(SUSE.replace("zypper|3|1", "zypper|2|0")).get("updates.pending")?.fix?.command, "zypper -n refresh\nzypper -n update", "zypper: sin seguridad");
+eq(audit(SUSE.replace("zypper|3|1", "zypper|2|0")).get("updates.pending")?.fix?.command, `zypper -n refresh\n${zypperStep("update")}`, "zypper: sin seguridad");
 eq(audit(SUSE.replace("zypper|3|1", "zypper|?|0")).get("updates.pending")?.detail, "No se pudo leer (sin caché de paquetes)", "zypper: sin caché");
+eq(audit(SUSE.replace("zypper|3|1", "zypper|2|?")).get("updates.pending")?.detail, "2 paquetes por actualizar (no se pudo saber cuántos son de seguridad)", "zypper: sin la lista de parches");
 
 eq(c.get("logins.failed")?.detail, "No hay registro de entradas que leer (ni journald ni /var/log/auth.log, secure o messages)", "sin registro, con sudo");
 eq(audit(SUSE.replace("0 root\nroot", "1000 tester\ntester"), false).get("logins.failed")?.detail, "Sin comprobar: necesita sudo", "sin registro, sin sudo");
@@ -84,7 +86,24 @@ try {
   fake(UPD(PKG + PKG.replace("openssl-3", "curl")), UPD(SEC));
   eq(run(), "@@updates\nzypper|2|1", "zypper con 2 paquetes y 1 parche de seguridad");
   fake("Repository 'x' is invalid.", "");
-  eq(run(), "@@updates\nzypper|?|0", "zypper sin poder leer");
+  eq(run(), "@@updates\nzypper|?|?", "zypper sin poder leer");
+  fake(UPD(PKG), "Repository 'x' is invalid.");
+  eq(run(), "@@updates\nzypper|1|?", "sin poder leer los parches: no se sabe cuántos son de seguridad (no «0»)");
+  // «Arreglar» con zypper: 103 (se actualizó a sí mismo) se repite; 102 (pide reiniciar) es que fue bien.
+  const codes = (list: number[]) => {
+    fs.writeFileSync(path.join(dir, "n"), "0");
+    fs.writeFileSync(path.join(dir, "zypper"), `#!/bin/sh\nn=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n\ncase $n in ${list.map((c, i) => `${i}) exit ${c};;`).join(" ")} esac\nexit 9\n`, { mode: 0o755 });
+    let status = 0;
+    try {
+      execFileSync("/bin/sh", ["-ec", zypperStep("update")], { encoding: "utf8", env: { PATH: dir } });
+    } catch {
+      status = 1;
+    }
+    return [status, Number(fs.readFileSync(path.join(dir, "n"), "utf8"))];
+  };
+  eq(codes([103, 0]), [0, 2], "zypper se actualizó a sí mismo: se repite y sale bien");
+  eq(codes([102]), [0, 1], "pide reiniciar: bien");
+  eq(codes([1]), [1, 1], "un error de verdad sigue siendo error");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

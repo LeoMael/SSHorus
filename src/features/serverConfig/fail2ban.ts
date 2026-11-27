@@ -53,8 +53,17 @@ export function parseFail2ban(ls: string[]): Fail2banState {
 }
 
 const JAIL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
-/** IPv4, IPv6 o red con máscara: solo esos caracteres (lo demás no se ofrece desbloquear). */
-const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f:]{2,39})(?:\/\d{1,3})?$/;
+/**
+ * IPv4, IPv6 (también con una IPv4 al final, «::ffff:1.2.3.4») o red con máscara: solo esos caracteres (lo
+ * demás no se ofrece desbloquear).
+ */
+const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f:]{2,39}|[0-9A-Fa-f:]{2,29}:\d{1,3}(?:\.\d{1,3}){3})(?:\/\d{1,3})?$/;
+
+/** La misma dirección aunque una venga como IPv4 escrita en IPv6 («::ffff:1.2.3.4»). */
+function sameIp(a: string, b: string): boolean {
+  const plain = (ip: string) => ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+  return plain(a) === plain(b);
+}
 
 export function unbanChange(jail: string, ip: string): ConfigChange | null {
   if (!JAIL_RE.test(jail) || !IP_RE.test(ip)) return null;
@@ -86,7 +95,7 @@ export function jailRows(st: Fail2banState, myIp: string | null): ConfigRow[] {
       }),
     );
     for (const ip of j.banned.slice(0, 30)) {
-      const mine = ip === myIp;
+      const mine = myIp !== null && sameIp(ip, myIp);
       out.push(
         row({
           id: `ban:${j.name}:${ip}`,

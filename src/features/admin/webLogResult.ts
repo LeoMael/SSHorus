@@ -33,7 +33,7 @@ export class LogStepStream {
   }
 }
 
-type FailCode = "python" | "tmp" | "before" | "patch" | "backup" | "folder" | "selinux" | "edit" | "validate" | "reload";
+type FailCode = "python" | "busy" | "tmp" | "before" | "patch" | "backup" | "folder" | "selinux" | "edit" | "validate" | "reload";
 
 const TOOL: Record<WebServer, { name: string; check: string }> = {
   caddy: { name: "Caddy", check: "caddy validate" },
@@ -45,6 +45,7 @@ const RESTORED = "Se dejó el archivo como estaba y el servidor sigue con la con
 
 const FAIL_TEXT: Record<FailCode, (s: WebServer) => string> = {
   python: () => `Hace falta python3 en el servidor para editar la configuración sin riesgo (instálalo con «dnf install python3» o «apt install python3»). ${NOTHING}`,
+  busy: (s) => `Otra tarea está cambiando la configuración de ${TOOL[s].name} en este servidor y no terminó en 2 minutos: vuelve a intentarlo cuando acabe. ${NOTHING}`,
   tmp: () => `No se pudo crear una carpeta temporal en el servidor. ${NOTHING}`,
   before: (s) => `La configuración ya tenía un error antes del cambio (${TOOL[s].check} falla): arréglalo primero. ${NOTHING}`,
   patch: () => `No se pudo preparar el cambio. ${NOTHING}`,

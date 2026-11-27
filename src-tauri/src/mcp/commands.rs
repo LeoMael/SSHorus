@@ -4,7 +4,7 @@ use serde_json::Value;
 use tauri::{AppHandle, State};
 
 use crate::error::{AppError, AppResult};
-use crate::server_history::redact::redact_text;
+use crate::server_history::redact::{redact_text, saved_secrets};
 use crate::storage::vault::Vault;
 
 use super::approval::{ApprovalRequest, Decision};
@@ -210,9 +210,11 @@ pub async fn mcp_activity_for_server(state: State<'_, McpState>, server_id: Stri
     let core = state.core.clone();
     tokio::task::spawn_blocking(move || {
         let mut list = core.audit.for_server(&server_id, LIMIT);
+        let known = saved_secrets(&server_id);
+        let refs: Vec<&str> = known.iter().map(|s| s.as_str()).collect();
         for e in &mut list {
-            e.detail = redact_text(&e.detail, &[]);
-            e.message = e.message.as_deref().map(|m| redact_text(m, &[]));
+            e.detail = redact_text(&e.detail, &refs);
+            e.message = e.message.as_deref().map(|m| redact_text(m, &refs));
         }
         list
     })

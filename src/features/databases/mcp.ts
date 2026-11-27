@@ -8,6 +8,7 @@ import { detectPrivilege, getPrivilege, type Elevation } from "../privileges";
 import { authLabel } from "./auth";
 import { sqliteTarget } from "./discover";
 import { DbAuthError, discoverDatabases, openTarget, readSchema, type DbContext, type Discovery } from "./remote";
+import { LOCKED_DB_NOTE, savedCredential } from "./saved";
 import { useDbDiscovery } from "./store";
 import type { DbSchema, DbTarget } from "./types";
 
@@ -72,7 +73,7 @@ export async function dbSchemaForAssistant(payload: Record<string, unknown>): Pr
   }
   const t = r.target.startsWith("sqlite@") ? sqliteTarget(r.target.slice("sqlite@".length), null) : (await discover()).targets.find((x) => x.key === r.target);
   if (!t) throw new Error(`No se encontró la base «${r.target}». Llama a get_db_schema sin target para ver las que hay.`);
-  const saved = await dbCreds.get(r.profileId, t.key).catch(() => null);
+  const { saved, locked } = await savedCredential(r.profileId, t.key);
   try {
     const opened = await openTarget(ctx, t, saved);
     const how = authLabel(t, opened.auth);
@@ -81,6 +82,9 @@ export async function dbSchemaForAssistant(payload: Record<string, unknown>): Pr
     const schema = await readSchema(ctx, t, opened.auth, r.database, { schema: r.schema, table: r.table });
     return { target: t.key, access: how, ...schema };
   } catch (e) {
+    if (e instanceof DbAuthError && locked) {
+      throw new Error(`${LOCKED_DB_NOTE} Pide al usuario que desbloquee SSHorus y vuelve a intentarlo.`, { cause: e });
+    }
     if (e instanceof DbAuthError) {
       throw new Error(
         `No se pudo entrar en «${t.label}» sin contraseña. Pide al usuario que abra SSHorus → Bases de datos, elija esa base, ` +

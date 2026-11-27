@@ -66,7 +66,8 @@ export const AUDIT_SCRIPT = [
   // zypper (openSUSE/SLES): sin refrescar; si no hay lista (<update-list>) es que no se pudo leer.
   "elif command -v zypper >/dev/null 2>&1; then o=$($TO zypper -n --no-refresh --xmlout list-updates 2>/dev/null)",
   "  if printf '%s\\n' \"$o\" | grep -q '<update-list'; then t=$(printf '%s\\n' \"$o\" | grep -c '<update '); else t='?'; fi",
-  "  s=$($TO zypper -n --no-refresh --xmlout list-patches --category security 2>/dev/null | grep -c 'status=\"needed\"')",
+  "  p=$($TO zypper -n --no-refresh --xmlout list-patches --category security 2>/dev/null)",
+  "  if printf '%s\\n' \"$p\" | grep -q '<update-list'; then s=$(printf '%s\\n' \"$p\" | grep -c 'status=\"needed\"'); else s='?'; fi",
   "  echo \"zypper|$t|$s\"",
   "elif command -v apk >/dev/null 2>&1; then echo \"apk|$(apk version -l '<' 2>/dev/null | grep -c '<')|?\"",
   "else echo 'none|?|?'; fi",

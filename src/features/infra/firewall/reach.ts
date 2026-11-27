@@ -142,8 +142,11 @@ export function reach(report: FwReport, q: ReachQuery): Reach {
   if (!report.tool || !report.active) return "allowed";
   const iface = q.localIp ? (report.ifaces.find((i) => i.ip === q.localIp)?.iface ?? null) : null;
   switch (report.tool) {
-    case "firewalld":
-      return combine(zonesFor(report, q, iface).map((z) => zoneOutcome(z, q, report, iface)));
+    case "firewalld": {
+      // Sin zona conocida no se puede decir que se llega.
+      const zones = zonesFor(report, q, iface);
+      return zones.length ? combine(zones.map((z) => zoneOutcome(z, q, report, iface))) : "unknown";
+    }
     case "ufw": {
       const d = report.ufwDefaults?.incoming;
       const fallback: Outcome = d === "allow" ? "allowed" : d === "deny" || d === "reject" ? "blocked" : "unknown";

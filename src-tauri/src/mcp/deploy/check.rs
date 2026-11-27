@@ -153,6 +153,10 @@ pub fn env(vars: &BTreeMap<String, String>, single_quoted: bool) -> Result<(), S
                 "El valor de {k} no puede tener saltos de línea ni caracteres de control."
             ));
         }
+        // systemd une la línea siguiente a una que acaba en «\» (también en EnvironmentFile).
+        if v.ends_with('\\') {
+            return Err(format!("El valor de {k} no puede acabar en «\\»."));
+        }
         if single_quoted && v.contains('\'') {
             return Err(format!(
                 "El valor de {k} no puede llevar comillas simples (') en un servicio."
@@ -193,10 +197,11 @@ pub fn volume(raw: &str) -> Result<(String, String), String> {
 }
 
 /// Orden de arranque de un servicio (ExecStart): una línea sin caracteres de control. Relativa = dentro de
-/// la carpeta de la app. Los «%» se doblan (systemd los usa como especificadores).
+/// la carpeta de la app. Los «%» se doblan (systemd los usa como especificadores). No puede acabar en
+/// «\\»: systemd uniría la línea siguiente de la unidad.
 pub fn exec_start(raw: &str, app: &str) -> Result<String, String> {
     let c = raw.trim();
-    if c.is_empty() || c.chars().any(char::is_control) || c.len() > 2000 {
+    if c.is_empty() || c.chars().any(char::is_control) || c.len() > 2000 || c.ends_with('\\') {
         return Err("exec_start debe ser una sola línea con el programa y sus argumentos.".into());
     }
     let c = c.replace('%', "%%");

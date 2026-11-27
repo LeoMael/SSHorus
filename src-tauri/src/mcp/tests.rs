@@ -519,9 +519,12 @@ async fn recv(r: &mut tokio::io::Lines<BufReader<tokio::io::DuplexStream>>) -> V
 /// sudo simulado en una carpeta temporal de este equipo: el envoltorio de `sudo.rs` se prueba con un `sh`
 /// de verdad. Acepta la contraseña de `<dir>/pw` por `-S` o por el askpass (`-A`), apunta cada intento en
 /// `<dir>/log` («ok S», «ok A», «bad S»…) y, como no es root de verdad, `whoami` responde «root».
+// Las pruebas que lo usan son solo de Unix (ejecutan `sh`): en Windows quedaría sin usar.
+#[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone)]
 struct FakeSudo(Arc<FakeDir>);
 
+#[cfg_attr(not(unix), allow(dead_code))]
 struct FakeDir(std::path::PathBuf);
 
 impl Drop for FakeDir {
@@ -530,6 +533,7 @@ impl Drop for FakeDir {
     }
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(super) const FAKE_SUDO: &str = r#"#!/bin/sh
 ask=0 std=0 val=0 non=0
 while [ $# -gt 0 ]; do
@@ -563,8 +567,10 @@ esac
 exec "$@"
 "#;
 
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(super) const SUDO_PW: &str = "s3cr3t o'k \"$x\" \\n";
 
+#[cfg_attr(not(unix), allow(dead_code))]
 impl FakeSudo {
     fn new(password: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("sshorus-fakesudo-{}", uuid::Uuid::new_v4().simple()));

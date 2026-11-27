@@ -111,8 +111,9 @@ function myClient(c: ClientCall): string {
       '[ -n "$P" ] && [ -z "$MYSQL_PWD" ] && { MYSQL_PWD=$P; export MYSQL_PWD; }',
     );
   }
+  // Salida en UTF-8 (con emojis): sin fijarlo, el cliente usa el juego del servidor (latin1 en muchos).
   lines.push(
-    `my() { "$M" --batch --raw -N --connect-timeout=10 ${myConn(c).join(" ")} "$@"; }`,
+    `my() { "$M" --batch --raw -N --connect-timeout=10 --default-character-set=utf8mb4 ${myConn(c).join(" ")} "$@"; }`,
     "V=$(my -e 'SELECT VERSION()') || exit $?",
     `case $V in *MariaDB*) L='SET SESSION max_statement_time=${STATEMENT_SECS};' ;; *) L='SET SESSION max_execution_time=${STATEMENT_SECS * 1000};' ;; esac`,
     `{ printf '%s\\nSTART TRANSACTION READ ONLY;\\n' "$L"; cat; } | my`,

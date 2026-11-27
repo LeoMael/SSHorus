@@ -7,16 +7,17 @@ import { useProfiles } from "../../stores/profiles";
 import { toast } from "../../stores/toasts";
 import { useLock } from "../lock/lockStore";
 import { diffSentence } from "./auditDiff";
-import { rowBusy } from "./projectAudit";
-import { useProjectAudit } from "./projectStore";
+import { serverAuditBusy } from "./busy";
 import {
   CANCELED,
   LOCKED_NOTE,
   canceledKeys,
   chooseEvery,
   keyServers,
+  markRetryLater,
   markRun,
   markSkipped,
+  RETRY_NOTE,
   outcomeNote,
   planTick,
   pruneSchedules,
@@ -85,7 +86,7 @@ async function tick(): Promise<void> {
     serverIds,
     now,
     locked: lock ? lock.locked : null,
-    busy: (id) => rowBusy(useProjectAudit.getState().rows[id]),
+    busy: serverAuditBusy,
   });
   if (plan.kind === "none") return;
   if (plan.kind === "skip") return updateSchedules((s) => markSkipped(s, plan.keys, plan.note));
@@ -106,15 +107,19 @@ async function tick(): Promise<void> {
 
 function finish(keys: string[], outcomes: ServerOutcome[], at: number): void {
   const projects = useProfiles.getState().projects;
-  // Cortada por el bloqueo: lo que no se auditó sigue vencido y se hace al desbloquear.
-  const cut = useLock.getState().status?.locked ? canceledKeys(keys, outcomes, projects) : [];
-  const done = keys.filter((k) => !cut.includes(k));
+  // Con algún servidor sin auditar (cancelada): si fue por el bloqueo, sigue vencida y se hace al desbloquear;
+  // si se canceló a mano, se repite dentro de un rato (no a los 5 minutos, pero tampoco al día siguiente).
+  const canceled = canceledKeys(keys, outcomes, projects);
+  const locked = !!useLock.getState().status?.locked;
+  const cut = locked ? canceled : [];
+  const later = locked ? [] : canceled;
+  const done = keys.filter((k) => !canceled.includes(k));
   const notes: Record<string, string> = {};
   for (const k of done) {
     const ids = keyServers(k, projects);
     notes[k] = outcomeNote(outcomes.filter((o) => ids.includes(o.profileId)));
   }
-  updateSchedules((s) => markSkipped(markRun(s, done, at, notes), cut, LOCKED_NOTE));
+  updateSchedules((s) => markRetryLater(markSkipped(markRun(s, done, at, notes), cut, LOCKED_NOTE), later, Date.now(), RETRY_NOTE));
   notify(outcomes);
 }
 

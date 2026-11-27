@@ -46,6 +46,10 @@ usuario en `~/Applications`). La etiqueta `v1.0.0-beta.4` quedó solo en local, 
      etiquetada **beta.7**. **Siguiente:** pruebas a mano del usuario de todo lo «falta probar a mano» → arreglos →
      **1.0.0** (quitar `bundle.windows.wix.version`) → beta.6 y beta.7; al final pruebas a mano y **1.0.0** (quitar
      `bundle.windows.wix.version`).
+  5. **Arreglos de las revisiones (27/11), sin subir:** casi todo lo de las líneas «Pendiente de la revisión…» de
+     «Deuda técnica» (sincronizar carpeta y enlaces, cortafuegos, sitios web, despliegue, auditoría programada,
+     openSUSE `targetpw`…). Lo que queda está ahí mismo, sin tachar y con su motivo; la vuelta atrás del
+     cortafuegos con `systemd-run` falta probarla en un servidor real.
 - **Siempre:** preguntar al usuario antes de cada push o versión; `/code-review` del lote antes de cada versión;
   reglas de recursos de `dev/REGLAS-AGENTES.md` §2.
 - **Suelto:** quedó la imagen `debian:stable-slim` en podman (de la revisión; se quita con
@@ -262,44 +266,54 @@ Detalle de estas rondas: [historial, «Ronda de pruebas del 18–23/11» y «Ron
   SSH en el celular). Ya se puso `TCP_NODELAY` antes; mirar el camino tecla → canal SSH → eco → xterm (agrupación de
   escrituras, eventos Tauri por cada byte, `requestAnimationFrame`, tamaño de ventana del canal) y medir con el panel
   de diagnóstico contra Termux y contra el VPS.
-- **Pendiente de la revisión del 26/11 (no bloquea):** cortafuegos: la vuelta atrás programada puede morir con
-  `KillUserProcesses=yes` (usar `systemd-run`), la protección anti-bloqueo da por buena la zona si no la sabe y mira
-  las reglas vivas, no las `--permanent`; sitios web: dos tareas sobre el mismo archivo pueden pisarse (`flock`);
-  `podman-compose systemd register` podría recrear contenedores (confirmar); escáner: `grubby` sin root, epochs
-  mezclados, «reiniciar servicios» marcado en todos los paquetes; bases de datos: con contraseña no entra por socket
-  local, charset de mysql sin fijar, bóveda bloqueada parece «sin credencial»; lista `ARCHES` repetida 3 veces;
-  OAuth: la descarga del documento del cliente no bloquea IP privadas (riesgo bajo, petición GET a ciegas).
+- **Pendiente de la revisión del 26/11 (no bloquea):** cortafuegos: ~~la vuelta atrás programada puede morir con
+  `KillUserProcesses=yes` (usar `systemd-run`)~~ **hecho (27/11)** (con systemd y como root va en su unidad; si no,
+  `setsid` como antes; **falta probarlo en un servidor real con systemd**), ~~la protección anti-bloqueo da por buena
+  la zona si no la sabe y mira las reglas vivas, no las `--permanent`~~ **hecho (27/11)**; sitios web: ~~dos tareas
+  sobre el mismo archivo pueden pisarse (`flock`)~~ **hecho (27/11)**; `podman-compose systemd register` podría
+  recrear contenedores (confirmar: **queda**, necesita un servidor real con podman-compose y systemd); escáner:
+  ~~`grubby` sin root~~ **hecho (27/11)** (solo se mira conectado como root: la fase que lo lee va sin sudo; para
+  verlo también con sudo habría que pasarlo a una fase con root), epochs mezclados y «reiniciar servicios» marcado en
+  todos los paquetes (**quedan**: `needs-restarting -s` no dice qué servicio usa qué paquete; hace falta decidir cómo
+  se enseña); bases de datos: con contraseña no entra por socket local (**queda**: cambia el orden de entrada, hay que
+  probarlo con MySQL y PostgreSQL reales), ~~charset de mysql sin fijar~~ **hecho (27/11)**, ~~bóveda bloqueada parece
+  «sin credencial»~~ **hecho (27/11)**; ~~lista `ARCHES` repetida 3 veces~~ **hecho (27/11)** (una sola,
+  `parse::rpm::RPM_ARCHES`, la suma de las tres: lo que se reconocía se sigue reconociendo igual); ~~OAuth: la
+  descarga del documento del cliente no bloquea IP privadas~~ **hecho (27/11)**.
 - **Pendiente de la revisión del 26/11 (beta.5) (no bloquea):** cambios pequeños de comportamiento que dejaron los
-  refactors, a decidir si se quedan: en el menú de la barra lateral, Escape dentro de un submenú vuelve al menú de
-  arriba en vez de cerrarlo todo (`ui/ContextMenu`); «Ver» del aviso de una tarea ahora también cierra el aviso
-  (`ToastCard`); en los menús «plain» (Administración, Contenedores) el texto ya no salta de línea
-  (`.cm-label` con `nowrap`). Auditoría en openSUSE: si `zypper list-patches` falla se cuentan 0 parches de
-  seguridad en vez de «no se sabe», y `zypper patch` sale con código 103 cuando se actualiza a sí mismo (se ve
-  como fallo; hay que repetirlo). Escáner: `vulnscan_rescan_image` y `vulnscan_recheck` registran el ticket de
-  cancelación antes de mirar si existe el informe (inofensivo).
-- **Pendiente de la revisión del 27/11 (beta.6) (no bloquea):** auditoría programada: `busy` solo mira las filas de
-  «Auditar proyecto», no una auditoría manual de Administración → Auditoría (`useAuditRun.running`), y
-  `startProjectAudit` no mira si la tanda programada ya tiene esos servidores: el mismo servidor se puede auditar dos
-  veces a la vez y una tarea pisa la fila de la otra; si se bloquea a mitad, el servidor que ya se estaba auditando
-  sigue (sin la contraseña de sudo guardada puede salir «empeoró» de más); cancelar la tanda a mano la da por hecha
-  hasta la siguiente. Desplegar con la IA: `uploaded_path` comprueba la ruta y el script la usa después (un enlace
-  cambiado entre medias en `/tmp`; ahora se lee como el usuario conectado, riesgo bajo); un `exec_start` o una
-  variable que acabe en «\» une la línea siguiente de la unidad o del archivo de systemd; `container_port` sin
-  `port` se ignora sin avisar. Claude Code en el VPS: si el script falla tras recibir la llave queda
-  `~/.config/sshorus/claude-token.<pid>` (0600) y «Quitar» no lo borra; «Quitar» deja vacíos `.profile`/`.zshrc` si
-  los creó SSHorus. Configuración: fail2ban no ofrece desbloquear IPv4 escritas como IPv6 (`::ffff:…`).
-- **Pendiente de la revisión del 27/11 (beta.7) (no bloquea):** sincronizar carpeta: si dentro de la carpeta del
-  servidor hay una subcarpeta que es un enlace simbólico a otro sitio, las subidas (y los borrados, con la casilla)
-  pasan por el enlace y acaban fuera de la carpeta elegida (como al subir a mano; habría que mirar con `lstat` cada
-  carpeta intermedia o no subir por enlaces); dos «Unir» a la vez de la misma carpeta pueden crear dos
-  sincronizaciones (la comprobación de repetidas va antes de un `await`). Historial por servidor: si escribes la
-  contraseña antes de que salga el aviso de sudo (escritura adelantada) y la terminal llega a mostrarla, puede
-  guardarse como un comando (lo normal, escribirla tras el aviso, no se guarda); `mcp_activity_for_server` tapa por
-  forma, no con las contraseñas guardadas del servidor. Tareas: un crontab con finales de línea CRLF nunca se puede
-  cambiar (la comprobación de «cambió desde que se leyó» siempre falla). Arrastre directo (Windows): una lectura
-  que falla puede verse en el panel sin su mensaje de error (el contador puede leer el estado antes que el texto).
-  En Windows, `cargo clippy --all-targets -D warnings` avisa de código sin usar en `mcp/tests.rs` (`FakeSudo`, solo
-  Unix); la CI de Windows no usa `-D warnings`.
+  refactors, a decidir si se quedan (**quedan**: son decisiones de diseño, no fallos): en el menú de la barra
+  lateral, Escape dentro de un submenú vuelve al menú de arriba en vez de cerrarlo todo (`ui/ContextMenu`); «Ver»
+  del aviso de una tarea ahora también cierra el aviso (`ToastCard`); en los menús «plain» (Administración,
+  Contenedores) el texto ya no salta de línea (`.cm-label` con `nowrap`). Auditoría en openSUSE: ~~si `zypper
+  list-patches` falla se cuentan 0 parches de seguridad en vez de «no se sabe», y `zypper patch` sale con código 103
+  cuando se actualiza a sí mismo~~ **hecho (27/11)** (también 102, «pide reiniciar», cuenta como bien; Paquetes
+  (`features/packages/managers.ts`) aún usa `zypper` tal cual). Escáner: `vulnscan_rescan_image` y
+  `vulnscan_recheck` registran el ticket de cancelación antes de mirar si existe el informe (inofensivo, **queda**).
+- **Pendiente de la revisión del 27/11 (beta.6) (no bloquea):** auditoría programada: ~~`busy` solo mira las filas
+  de «Auditar proyecto», no una auditoría manual de Administración → Auditoría, y `startProjectAudit` no mira si la
+  tanda programada ya tiene esos servidores~~ **hecho (27/11)** (`audit/busy.ts`); ~~si se bloquea a mitad, el
+  servidor que ya se estaba auditando sigue (puede salir «empeoró» de más)~~ **hecho (27/11)** (termina, pero no se
+  compara y se repite al desbloquear); ~~cancelar la tanda a mano la da por hecha hasta la siguiente~~ **hecho
+  (27/11)** (se repite dentro de una hora). Desplegar con la IA: `uploaded_path` comprueba la ruta y el script la
+  usa después (un enlace cambiado entre medias en `/tmp`; ahora se lee como el usuario conectado, riesgo bajo;
+  **queda**: arreglarlo del todo es copiar primero a una carpeta privada dentro del script); ~~un `exec_start` o una
+  variable que acabe en «\» une la línea siguiente; `container_port` sin `port` se ignora sin avisar~~ **hecho
+  (27/11)**. Claude Code en el VPS: ~~si el script falla tras recibir la llave queda `claude-token.<pid>` y «Quitar»
+  no lo borra; «Quitar» deja vacíos `.profile`/`.zshrc` si los creó SSHorus~~ **hecho (27/11)** (los archivos de
+  inicio creados antes de este cambio no llevan marca y se quedan vacíos). Configuración: ~~fail2ban no ofrece
+  desbloquear IPv4 escritas como IPv6 (`::ffff:…`)~~ **hecho (27/11)**.
+- **Pendiente de la revisión del 27/11 (beta.7) (no bloquea):** ~~sincronizar carpeta: las subidas y los borrados
+  pasan por un enlace simbólico del servidor y acaban fuera de la carpeta elegida~~ **hecho (27/11)**
+  (`foldersync/confine.rs`: la ruta real de cada carpeta, con `realpath` de SFTP, debe quedar dentro de la de la
+  carpeta; prueba real en `foldersync/tests.rs`; queda el hueco inevitable de que alguien cambie una carpeta por un
+  enlace entre la comprobación y la subida; subir a mano sigue siguiendo enlaces, como antes); ~~dos «Unir» a la vez
+  pueden crear dos sincronizaciones~~ **hecho (27/11)**. Historial por servidor: si escribes la contraseña antes de
+  que salga el aviso de sudo (escritura adelantada) y la terminal llega a mostrarla, puede guardarse como un comando
+  (**queda**: es de la terminal, que se revisa aparte por el retraso); ~~`mcp_activity_for_server` tapa por forma,
+  no con las contraseñas guardadas del servidor~~ **hecho (27/11)**. ~~Tareas: un crontab con finales CRLF nunca se
+  puede cambiar~~ **hecho (27/11)**. ~~Arrastre directo (Windows): una lectura que falla puede verse sin su mensaje~~
+  **hecho (27/11)**. ~~En Windows, `cargo clippy --all-targets -D warnings` avisa de código sin usar en
+  `mcp/tests.rs` (`FakeSudo`)~~ **hecho (27/11)** (`allow(dead_code)` fuera de Unix; sin comprobarlo en Windows).
 
 #### Reglas automáticas de calidad (aprobadas el 24/11/2026; 1–3 hechas el 25/11, salen en la beta.4)
 Para que el orden no dependa de que cada agente se acuerde, la CI falla si se rompe el criterio de
@@ -354,7 +368,10 @@ Lo de abajo se midió el 24/11/2026 con `wc -l`, sin contar pruebas.
   (firewalld/ufw necesitan systemd y permisos de red) y el PATH real de cada sshd (se simula el más corto, el de
   Debian). **openSUSE trae `Defaults targetpw`**: sudo pide la contraseña de **root**, no la del usuario, y SSHorus
   diría «La contraseña de sudo no es correcta»; la batería lo evita como haría un administrador (grupo `wheel` sin
-  `targetpw`). Falta detectarlo y explicarlo en el diálogo de sudo. Probar todo esto en un servidor real.
+  `targetpw`). ~~Falta detectarlo y explicarlo en el diálogo de sudo~~ **hecho (27/11)** (el aviso de sudo lleva
+  `%p`, el usuario cuya contraseña pide; si es root, el diálogo lo explica; el envoltorio del motor,
+  `snippets/sudo.rs`, no lo distingue, pero la contraseña ya se valida antes en el diálogo). Probar todo esto en un
+  servidor real.
 - **Pruebas Rust aún grandes** (no cuentan para el tope, pero cuestan de leer): `mcp/tests.rs` (~720, casi todo el
   motor simulado), `ssh/connect_tests.rs` (564), `snippets/tests.rs` (518), `mcp/e2e_tests.rs` (493),
   `ssh/reconnect_tests.rs` (490), `mcp/tests_marked.rs` (476).

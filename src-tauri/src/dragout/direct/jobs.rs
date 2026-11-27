@@ -52,8 +52,10 @@ impl FileProgress {
     }
 
     pub fn fail(&self, msg: String) {
+        // Con el texto bloqueado mientras cambia el estado: quien vea «error» espera a que esté escrito.
+        let mut error = lock(&self.error);
         if self.settle(ERROR) {
-            *lock(&self.error) = Some(msg);
+            *error = Some(msg);
         }
     }
 

@@ -13,7 +13,7 @@ import {
   NGINX_SITES,
 } from "./webLogFixtures";
 import { failingLine, LogStepStream, readLogRun } from "./webLogResult";
-import { probeCommand, siteLogPlan, type SiteLogPlan } from "./webTrafficSetup";
+import { probeCommand, siteLogPlan, WEB_LOCK, type SiteLogPlan } from "./webTrafficSetup";
 
 type Env = Record<string, string | undefined>;
 const CHILD = "node:child_process";
@@ -89,7 +89,7 @@ try {
   const backups = `${tmp}/backups`;
   /** El script de verdad, con /var/log y /var/backups dentro de la carpeta de la prueba. */
   const sandbox = (plan: SiteLogPlan) =>
-    plan.script.replaceAll("/var/log/caddy", `${tmp}/log-caddy`).replaceAll("/var/log/nginx", `${tmp}/log-nginx`).replaceAll("/var/backups/sshorus", backups);
+    plan.script.replaceAll(WEB_LOCK, `${tmp}/web.lock`).replaceAll("/var/log/caddy", `${tmp}/log-caddy`).replaceAll("/var/log/nginx", `${tmp}/log-nginx`).replaceAll("/var/backups/sshorus", backups);
   const run = (plan: SiteLogPlan, cfg: string, extra: Env = {}, timeout?: number) => {
     const log = plan.logPath.replace("/var/log/caddy", `${tmp}/log-caddy`).replace("/var/log/nginx", `${tmp}/log-nginx`);
     fs.writeFileSync(`${tmp}/calls`, "");
@@ -138,8 +138,13 @@ try {
   eq([r2.status, /^@@estado (\S+)/m.exec(r2.stdout)?.[1], fs.readdirSync(backups).length], [0, "already", 1], "Caddy: activar dos veces no duplica ni copia");
   ok(readLogRun(on, "caddy", r2).summary?.includes("ya estaba en la configuración"), "Caddy: dice que ya estaba");
 
+  // Otra tarea tiene el cerrojo (otro sitio del mismo archivo): espera a que acabe.
+  spawnSync("sh", ["-c", `(flock 9; sleep 1.5) 9>${tmp}/web.lock >/dev/null 2>&1 &`], { encoding: "utf8", env });
+  spawnSync("sleep", ["0.2"], { encoding: "utf8", env });
+  const t0 = Date.now();
   const off = siteLogPlan(caddySrv, apiSite, "disable")!;
   eq(run(off, cdir).status, 0, "Caddy: quitar el registro");
+  ok(Date.now() - t0 >= 1000, "Caddy: espera a la otra tarea sobre la configuración (flock)");
   eq(fs.readFileSync(sitesFile, "utf8"), CADDY_SITES, "Caddy: queda exactamente como antes");
 
   // La configuración nueva no valida: se restaura y se explica con la línea.

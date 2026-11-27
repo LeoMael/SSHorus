@@ -110,6 +110,9 @@ fn env_volumes_exec_and_paths_are_checked() {
         "/usr/bin/node server.js"
     );
     assert!(check::exec_start("a\nb", "blog").is_err());
+    assert!(check::exec_start("./bin/app --x \\", "blog").is_err(), "«\\» al final une la línea siguiente");
+    let trailing = BTreeMap::from([("A".to_string(), "x\\".to_string())]);
+    assert!(check::env(&trailing, true).is_err() && check::env(&trailing, false).is_err());
     assert!(check::server_path("/home/u/x/", "copy_from").unwrap() == "/home/u/x");
     assert!(
         check::server_path("rel/x", "copy_from").is_err()

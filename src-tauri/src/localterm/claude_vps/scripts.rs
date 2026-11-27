@@ -9,7 +9,8 @@
 //! - «Llave de acceso»: `~/.config/sshorus/claude-token` (0600), `~/.config/sshorus/claude-env.sh`
 //!   (pone `CLAUDE_CODE_OAUTH_TOKEN` leyendo ese archivo, sin escribir la llave) y una línea con la marca
 //!   `# SSHorus: cuenta de Claude Code` en los archivos de inicio de la shell que existan (o `~/.profile`).
-//!   En fish, `~/.config/fish/conf.d/sshorus-claude.fish`.
+//!   En fish, `~/.config/fish/conf.d/sshorus-claude.fish`. Si el archivo de inicio no existía, la marca
+//!   `~/.config/sshorus/claude-creado-<archivo>` dice a «Quitar» que lo borre si queda vacío.
 //! - Las dos: `~/.claude.json` con `hasCompletedOnboarding` solo si no existía (para que Claude Code no
 //!   pida iniciar sesión en la bienvenida). No se quita: Claude Code guarda ahí sus ajustes.
 
@@ -29,8 +30,10 @@ chmod 700 "$d"
 [ -e "$HOME/.claude.json" ] || printf '%s\n' '{"hasCompletedOnboarding":true}' > "$HOME/.claude.json"
 "##;
 
-/// Lee la entrada estándar en `$t` (un temporal junto al destino) y falla si llegó vacía.
-const READ_SECRET: &str = r##"cat > "$t"
+/// Lee la entrada estándar en `$t` (un temporal junto al destino) y falla si llegó vacía. Si algo falla
+/// después (`set -e`), el temporal con el secreto no se queda: al salir se borra (tras `mv` ya no está).
+const READ_SECRET: &str = r##"trap 'rm -f "$t"' EXIT
+cat > "$t"
 if [ ! -s "$t" ]; then rm -f "$t"; echo "SSHorus: no llegó nada" >&2; exit 3; fi
 chmod 600 "$t"
 "##;
@@ -65,6 +68,7 @@ m="# SSHorus: cuenta de Claude Code"
 line="if [ -r \"\$HOME/.config/sshorus/claude-env.sh\" ]; then . \"\$HOME/.config/sshorus/claude-env.sh\"; fi $m"
 add() {
   if [ -f "$1" ] && grep -qF "$m" "$1"; then return 0; fi
+  [ -e "$1" ] || : > "$d/claude-creado-${1##*/}"
   if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then echo >> "$1"; fi
   printf '%s\n' "$line" >> "$1"
 }

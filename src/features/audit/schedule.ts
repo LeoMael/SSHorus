@@ -133,6 +133,18 @@ export function markSkipped(s: Schedules, keys: string[], note: string): Schedul
   return out;
 }
 
+/** Tras cancelar a mano: cuánto se espera para repetirla. */
+export const RETRY_MS = 60 * 60_000;
+export const RETRY_NOTE = "Cancelada: se repetirá dentro de una hora";
+
+/** Cancelada a mano: no cuenta como hecha; vuelve a tocar dentro de `RETRY_MS`. */
+export function markRetryLater(s: Schedules, keys: string[], now: number, note: string): Schedules {
+  if (!keys.length) return s;
+  const out = { ...s };
+  for (const k of keys) if (out[k]) out[k] = { ...out[k], lastRun: now + RETRY_MS - EVERY_MS[out[k].every], note };
+  return out;
+}
+
 /** Lee lo guardado: descarta lo que no tenga la forma esperada. */
 export function parseSchedules(raw: unknown): Schedules {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};

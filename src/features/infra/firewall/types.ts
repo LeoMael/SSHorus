@@ -119,6 +119,8 @@ export interface FwReport {
   ufwDefaults: UfwDefaults | null;
   /** Reglas guardadas de ufw aunque esté apagado (`ufw show added`). */
   ufwAdded: FwRule[];
+  /** firewalld: las reglas guardadas (`--permanent`), las que quedan al recargar o reiniciar. */
+  permanentRules?: FwRule[] | null;
   chains: FwChain[];
   ifaces: IfaceAddr[];
   notes: string[];

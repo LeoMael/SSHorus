@@ -85,6 +85,17 @@ export const ROCKY = scriptOutput({
   fwdsvc: FIREWALLD_SERVICES,
 });
 
+/** Igual, con las reglas guardadas (`--permanent`, sin «(active)» en las cabeceras). */
+export const ROCKY_PERM = scriptOutput({
+  uid: "0",
+  ifaddr: "lo 127.0.0.1\neth0 10.0.0.5\ndocker0 172.17.0.1",
+  tools: "firewalld running",
+  fwddef: "public",
+  fwdzones: FIREWALLD_ZONES,
+  fwdperm: FIREWALLD_ZONES.replace(/ \((?:default, )?active\)/g, ""),
+  fwdsvc: FIREWALLD_SERVICES,
+});
+
 export const UFW_VERBOSE = `Status: active
 Logging: on (low)
 Default: deny (incoming), allow (outgoing), disabled (routed)

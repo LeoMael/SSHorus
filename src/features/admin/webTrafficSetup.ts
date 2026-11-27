@@ -9,6 +9,11 @@ import { PY_LOG_PATCH } from "./webLogPatch";
 export const TRAFFIC_LOG_MARK = "# sshorus-traffic-log";
 /** Donde quedan las copias del archivo antes de cada cambio (no las lee nginx ni Caddy). */
 export const LOG_BACKUP_DIR = "/var/backups/sshorus";
+/**
+ * Cerrojo de las tareas que editan la configuración del servidor web: dos sitios del mismo archivo
+ * (un Caddyfile con varios) editados a la vez se pisarían (cada uno parte del archivo sin el otro).
+ */
+export const WEB_LOCK = "/run/sshorus-web.lock";
 /** Agente de la visita de prueba (el filtro «Sin bots» la quita de las cifras). */
 export const PROBE_AGENT = "SSHorus-prueba-del-registro";
 
@@ -150,6 +155,7 @@ function stepScript(key: LogStepKey, { action, server, site, log, args }: StepCt
     case "check":
       return [
         "command -v python3 >/dev/null 2>&1 || falla python",
+        `if command -v flock >/dev/null 2>&1; then exec 9>${WEB_LOCK} && flock -w 120 9 || falla busy; fi`,
         "b=$(mktemp -d) || falla tmp",
         "edited=; installed=; reloaded=",
         // Si algo falla o se cancela después de editar y antes de recargar bien, el archivo vuelve a

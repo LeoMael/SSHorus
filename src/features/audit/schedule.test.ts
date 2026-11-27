@@ -3,11 +3,13 @@
 import {
   EVERY_MS,
   LOCKED_NOTE,
+  RETRY_MS,
   canceledKeys,
   chooseEvery,
   dueNow,
   isDue,
   keyServers,
+  markRetryLater,
   markRun,
   markSkipped,
   nextRunAt,
@@ -110,6 +112,10 @@ eq(planTick({ ...base, locked: false, now: T0 }), { kind: "none" }, "nada que ha
 const skipped = markSkipped(s, ["server:a"], LOCKED_NOTE);
 eq(skipped["server:a"], { every: "day", lastRun: T0, note: LOCKED_NOTE }, "saltada: sigue vencida");
 ok(markSkipped(skipped, ["server:a"], LOCKED_NOTE) === skipped, "saltarla otra vez no cambia nada (no se guarda cada vuelta)");
+const later = markRetryLater(s, ["server:a"], T0 + DAY, "Cancelada");
+eq(nextRunAt(later["server:a"], T0 + DAY), T0 + DAY + RETRY_MS, "cancelada a mano: no cuenta como hecha, toca dentro de una hora");
+eq(later["server:a"].note, "Cancelada", "y lo dice");
+ok(markRetryLater(s, [], T0, "x") === s, "sin canceladas no cambia nada");
 
 // ───────── Nota de cómo fue ─────────
 function diff(worsened: boolean, improved = false): AuditDiff {

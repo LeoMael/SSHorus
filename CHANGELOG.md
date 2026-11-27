@@ -9,6 +9,41 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 ### Cambiado
 - **Barra lateral:** una máquina con nombre propio («Renombrar máquina…») sigue mostrando su host al lado, más tenue.
 
+### Arreglado
+- **Sincronizar carpeta:** si dentro de la carpeta del servidor había un enlace simbólico a otro sitio, las
+  subidas (y los borrados con **Borrar también en el servidor**) pasaban por él y acababan fuera de la carpeta
+  elegida. Ahora nunca se escribe ni se borra fuera: lo que pasaría por un enlace que sale de la carpeta no se
+  sube ni se borra, y se avisa. Pulsar **Unir** dos veces muy seguidas ya no crea dos sincronizaciones.
+- **Cortafuegos:** la vuelta atrás de un cambio «a prueba» corre en su propia unidad de systemd, así no muere al
+  cortarse la sesión SSH en servidores con `KillUserProcesses=yes`. La protección para no quedarte fuera mira
+  también las reglas guardadas de firewalld (las que quedan al recargar o reiniciar) y, si no sabe qué zona usa
+  tu conexión, ya no da por hecho que entras.
+- **Sitios web:** dos cambios del registro de visitas a la vez sobre el mismo archivo (por ejemplo, dos sitios de
+  un Caddyfile) ya no se pisan: el segundo espera a que acabe el primero.
+- **Desplegar con la IA:** una orden de arranque o una variable que acabe en «\» se rechaza (systemd la uniría con
+  la línea siguiente), y `container_port` sin `port` (o en un programa) da un error claro en vez de ignorarse.
+- **Claude Code en el VPS:** si el script falla tras recibir la llave, ya no queda un archivo temporal con ella;
+  **Quitar** borra también esos temporales y los archivos de inicio de la shell que creó SSHorus si quedan vacíos.
+- **Auditoría programada:** ya no audita un servidor que se está auditando a mano (Administración → Auditoría) ni
+  «Auditar proyecto» audita otra vez los que ya está auditando la programada. Si SSHorus se bloquea a mitad, el
+  servidor de ese momento no se compara (podía salir «empeoró» por faltar sudo) y se repite al desbloquear.
+  Cancelarla a mano ya no la da por hecha: se repite dentro de una hora.
+- **Tareas programadas:** un crontab con finales de línea de Windows (CRLF) ya se puede cambiar (antes siempre
+  decía que había cambiado desde que se leyó).
+- **fail2ban:** se puede desbloquear una IPv4 escrita como IPv6 (`::ffff:1.2.3.4`) y se reconoce como la tuya.
+- **Historial por servidor:** lo que hizo el asistente de IA tapa también las contraseñas guardadas del servidor.
+- **Bases de datos:** con SSHorus bloqueado, la contraseña guardada de una base no se puede usar y ahora se dice
+  así (antes parecía que no había ninguna). La salida de MySQL/MariaDB va siempre en UTF-8.
+- **Auditoría en openSUSE:** si no se puede leer la lista de parches se dice que no se sabe cuántos son de
+  seguridad (antes contaba 0), y **Arreglar** repite `zypper` cuando se actualiza a sí mismo (código 103) y da por
+  buena la salida 102 (pide reiniciar).
+- **sudo en openSUSE:** si sudo pide la contraseña de root (`Defaults targetpw`), el diálogo de sudo lo explica en
+  vez de decir «La contraseña de sudo no es correcta».
+- **Escáner:** el kernel con el que arrancará el servidor solo se mira con root (sin root, `grubby` podía dar otro).
+- **Arrastre directo (Windows):** una lectura que falla ya no puede verse en Transferencias sin su mensaje.
+- **Asistente de IA (OAuth):** el documento de un cliente solo se descarga de direcciones públicas de Internet,
+  nunca de la red local ni de este equipo.
+
 ## [1.0.0-beta.7] - 2026-11-27
 
 ### Añadido

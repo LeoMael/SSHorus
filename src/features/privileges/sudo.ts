@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { snippets } from "../../api/snippets";
 import { errorMessage } from "../../api/core";
 import type { PrivilegeInfo } from "./detect";
-import { buildExec, elevationFailure, elevationFailureMessage, type Elevation } from "./elevate";
+import { asksRootPassword, buildExec, elevationFailure, elevationFailureMessage, ROOT_PW_TEXT, type Elevation } from "./elevate";
 import { resetStoredState, type StoredSudoState } from "./lookup";
 
 export type { StoredSudoState } from "./lookup";
@@ -124,6 +124,7 @@ export async function confirmSudo(sessionId: string, password: string): Promise<
       return { ok: true, message: "Contraseña de sudo confirmada" };
     }
     const f = elevationFailure(r.exitCode, r.stderr);
+    if (f === "bad-password" && asksRootPassword(r.stderr)) return { ok: false, message: ROOT_PW_TEXT, badPassword: true };
     if (f) return { ok: false, message: elevationFailureMessage(f), badPassword: f === "bad-password" };
     if (/command not found|not found/i.test(r.stderr)) return { ok: false, message: "sudo no está instalado en el servidor" };
     return { ok: false, message: r.stderr.trim() || `sudo terminó con código ${r.exitCode ?? "desconocido"}` };

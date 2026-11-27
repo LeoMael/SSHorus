@@ -87,6 +87,7 @@ try {
 
   const my = run({ engine: "mysql", place: { kind: "host", host: "127.0.0.1", port: 3306 }, auth: { kind: "password", user: "root", password: SECRET }, database: "x", action: { kind: "sql", sql: "SELECT 2;" } });
   ok(my.out.includes(`MYSQL_PWD=${SECRET}\n`) && !my.script.includes("s3cr"), "mysql: contraseña por MYSQL_PWD");
+  ok(my.out.includes("--default-character-set=utf8mb4"), "mysql: salida en UTF-8");
   ok(my.out.includes("STDIN<<\nSET SESSION max_statement_time=30;\nSTART TRANSACTION READ ONLY;\nSELECT 2;\n>>"), "mysql: límite de tiempo (MariaDB) y transacción de solo lectura antes del SQL");
 
   const ctrPlace: DbPlace = { kind: "container", engine: "podman", owner: { kind: "self" }, user: "ana", sudo: false, id: "a".repeat(64), name: "db", image: "postgres:17" };

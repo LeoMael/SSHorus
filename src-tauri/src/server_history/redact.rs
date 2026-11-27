@@ -8,9 +8,11 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use zeroize::Zeroizing;
 
 use super::model::HistoryEvent;
 use crate::mcp::redact::{redact_all, redact_token_patterns, MASK, MIN_KNOWN_LEN};
+use crate::storage::secrets;
 
 /// (expresión, reemplazo). En el reemplazo, `{M}` es la máscara; `$n` los grupos que se conservan.
 const RULES: &[(&str, &str)] = &[
@@ -64,6 +66,16 @@ pub fn redact_text(text: &str, known: &[&str]) -> String {
         }
     }
     out
+}
+
+/// Las contraseñas guardadas del servidor (la de entrar y la de sudo), para taparlas. Vacío si la bóveda
+/// está bloqueada o no hay llavero: entonces se tapa solo por forma. Lee el llavero: llamar fuera del
+/// hilo de tokio (`spawn_blocking`).
+pub fn saved_secrets(server_id: &str) -> Vec<Zeroizing<String>> {
+    [server_id.to_string(), secrets::sudo_id(server_id)]
+        .iter()
+        .filter_map(|id| secrets::get_secret(id).ok().flatten().map(Zeroizing::new))
+        .collect()
 }
 
 /// Tapa los secretos de todos los textos de la entrada.

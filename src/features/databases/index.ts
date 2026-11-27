@@ -4,6 +4,7 @@ export * from "./auth";
 export * from "./diagram";
 export * from "./discover";
 export * from "./remote";
+export * from "./saved";
 export * from "./store";
 export * from "./types";
 export * from "./view";

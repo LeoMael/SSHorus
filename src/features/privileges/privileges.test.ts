@@ -1,7 +1,7 @@
 // Pruebas de funciones puras de privilegios: de dónde sale la contraseña de sudo y el envoltorio de sudo -S.
 // Ejecutar: npx rolldown src/features/privileges/privileges.test.ts -p node -f esm -o /tmp/pt.mjs && node /tmp/pt.mjs
 import { NOPASSWD_CHECK_COMMAND, parseNoPasswdCheck, parsePrivilegeOutput, withSudoNoPassword } from "./detect";
-import { buildExec, elevationFailure, EXIT_SUDO_BAD_PASSWORD } from "./elevate";
+import { asksRootPassword, buildExec, elevationFailure, EXIT_SUDO_BAD_PASSWORD, wrapScript } from "./elevate";
 import {
   defaultSaveChecked,
   otherSessionPasswords,
@@ -108,7 +108,7 @@ eq(otherSessionPasswords(tabs, {}, "a", "srv1"), [], "nadie la tiene");
 const req = buildExec("id -u", { kind: "password", password: "s3cr'eto" });
 ok(!req.command.includes("s3cr") && !req.script.includes("s3cr"), "ni en el comando ni en el script mostrado");
 ok(req.stdin.endsWith("s3cr'eto\n"), "va por stdin, tras el script");
-ok(req.script.includes("sudo -k -S -p '' -v"), "se comprueba con sudo -v antes de ejecutar");
+ok(req.script.includes("sudo -k -S -p '<sshorus:%p>' -v"), "se comprueba con sudo -v antes de ejecutar (el aviso dice de quién es la contraseña)");
 eq(elevationFailure(EXIT_SUDO_BAD_PASSWORD, "__TV_SUDO_BAD__\n"), "bad-password", "contraseña incorrecta reconocida");
 eq(elevationFailure(EXIT_SUDO_BAD_PASSWORD, "otra cosa"), null, "sin la marca no se confunde con el script");
 
@@ -131,5 +131,32 @@ const maybe = parsePrivilegeOutput("tv_begin=1\nuid=1000\nuser=ana\ngroups=ana\n
 eq(maybe.level, "maybe-sudo", "fuera de wheel/sudo/admin: puede que tenga sudo (sin probar sudo -n)");
 const up = withSudoNoPassword(maybe);
 eq([up.level, up.tool, up.user], ["sudo-nopasswd", "sudo", "ana"], "tras comprobarlo: sudo sin contraseña");
+
+// ── sudo que pide la contraseña de root (Defaults targetpw, openSUSE), con un sudo falso ──
+{
+  const nodeModule = (name: string) => import(/* @vite-ignore */ name);
+  const { spawnSync } = await nodeModule("node:child_process");
+  const fs = await nodeModule("node:fs");
+  const { tmpdir } = await nodeModule("node:os");
+  const dir: string = fs.mkdtempSync(`${tmpdir()}/sshorus-sudo-`);
+  // Enseña el aviso de -p con %p = $WHO, lee una línea y la compara con $PW.
+  const FAKE = `#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -p) shift; pr=$1;; -k|-S) ;; -v) v=1;; *) break;; esac; shift; done\nprintf '%s' "$pr" | sed "s/%p/$WHO/" >&2\nIFS= read -r x\n[ "$x" = "$PW" ] || { echo 'Sorry, try again.' >&2; exit 1; }\n[ -n "$v" ] && exit 0\nexec "$@"\n`;
+  try {
+    fs.writeFileSync(`${dir}/sudo`, FAKE, { mode: 0o755 });
+    const run = (who: string, typed: string) =>
+      spawnSync("sh", ["-c", wrapScript("echo hecho", { kind: "password", password: typed })], {
+        encoding: "utf8",
+        input: `${typed}\n`,
+        env: { PATH: `${dir}:/usr/bin:/bin`, WHO: who, PW: "buena" },
+      });
+    const root = run("root", "mia");
+    eq([root.status, elevationFailure(root.status, root.stderr), asksRootPassword(root.stderr)], [EXIT_SUDO_BAD_PASSWORD, "bad-password", true], "pide la de root: se sabe");
+    const mine = run("betty", "mala");
+    eq([elevationFailure(mine.status, mine.stderr), asksRootPassword(mine.stderr)], ["bad-password", false], "pide la tuya (aunque tu nombre lleve «tty»): contraseña incorrecta normal");
+    eq(run("ana", "buena").stdout, "hecho\n", "con la buena, se ejecuta");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 console.log(`privileges: ${passed} comprobaciones correctas`);

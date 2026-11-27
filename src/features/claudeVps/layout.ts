@@ -14,6 +14,10 @@ export const SESSION_MARK = `${DIR}/claude-session`;
 export const BACKUP_FILE = `${DIR}/claude-credentials-antes.json`;
 /** Donde Claude Code guarda la sesión. */
 export const CREDS_FILE = "$HOME/.claude/.credentials.json";
+/** «Llave de acceso»: temporal mientras llega (`claude-token.<pid>`; el script lo borra si falla). */
+export const TOKEN_TMP = `${TOKEN_FILE}.`;
+/** Marca de un archivo de inicio que creó SSHorus (`claude-creado-.profile`): al quitar, si queda vacío, se borra. */
+export const CREATED_PREFIX = `${DIR}/claude-creado-`;
 /** Lo que se añade a fish. */
 export const FISH_FILE = "$HOME/.config/fish/conf.d/sshorus-claude.fish";
 /** Marca de la línea añadida a los archivos de inicio de la shell. */

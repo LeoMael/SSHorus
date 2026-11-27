@@ -72,6 +72,12 @@ pub(super) fn spec_from(
                 .into(),
         );
     }
+    if p.container_port.is_some() && (program || p.port.is_none()) {
+        return Err(
+            "container_port es para contenedores y necesita port (el puerto del servidor que lleva a él)."
+                .into(),
+        );
+    }
     Ok(AppSpec {
         user,
         name,
@@ -83,4 +89,25 @@ pub(super) fn spec_from(
         volumes,
         copy_from,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(extra: serde_json::Value) -> Result<AppSpec, String> {
+        let mut v = serde_json::json!({ "server": "s", "user": "app", "name": "blog" });
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        let p: DeployAppParams = serde_json::from_value(v).unwrap();
+        spec_from(&p, "app".into(), "blog".into())
+    }
+
+    #[test]
+    fn container_port_is_not_ignored_silently() {
+        assert!(spec(serde_json::json!({ "image": "nginx", "port": 8080, "container_port": 80 })).is_ok());
+        assert!(spec(serde_json::json!({ "image": "nginx", "container_port": 80 })).is_err(), "sin port");
+        assert!(spec(serde_json::json!({ "exec_start": "./app", "port": 8080, "container_port": 80 })).is_err(), "un programa");
+    }
 }

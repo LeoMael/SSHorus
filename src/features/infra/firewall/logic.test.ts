@@ -3,7 +3,7 @@
 import type { ListenPort } from "../../admin/ports";
 import { confirmScript, planChange, trialScript, undoScript, type FwPlan } from "./commands";
 import { crossCheck } from "./crosscheck";
-import { DEBIAN, OLD_SERVER, ROCKY, UBUNTU, UBUNTU_OFF } from "./fixtures";
+import { DEBIAN, OLD_SERVER, ROCKY, ROCKY_PERM, UBUNTU, UBUNTU_OFF } from "./fixtures";
 import { formTarget, EMPTY_FORM } from "./form";
 import { lockoutProblem, loginCheck, parseSshConnection, sshGuard, sshPortsToOpen } from "./lockout";
 import { reach } from "./reach";
@@ -70,6 +70,12 @@ eq(typeof lockoutProblem(rocky, { kind: "remove", rule: sshSvc }, guard), "strin
 eq(lockoutProblem(rocky, { kind: "remove", rule: rocky.rules.find((r) => r.raw === "ports: 8080/tcp")! }, guard), null, "quitar 8080 no afecta");
 const withPort = { ...rocky, rules: [...rocky.rules, { ...sshSvc, id: "extra", service: null, ports: [{ from: 22, to: 22 }], proto: "tcp" }] };
 eq(lockoutProblem(withPort, { kind: "remove", rule: sshSvc }, guard), null, "si otra regla abre el 22, sí se puede");
+const savedOnlySsh = { ...withPort, permanentRules: rocky.rules };
+eq(lockoutProblem(savedOnlySsh, { kind: "remove", rule: sshSvc }, guard)?.includes("guardada"), true, "el 22 extra no está guardado: al recargar te quedarías fuera");
+eq(lockoutProblem({ ...withPort, permanentRules: withPort.rules }, { kind: "remove", rule: sshSvc }, guard), null, "guardado también: sí se puede");
+eq(parseFirewallReport(ROCKY_PERM).permanentRules?.map((r) => r.id), rocky.rules.map((r) => r.id), "se leen las reglas guardadas de las zonas en uso");
+eq(rocky.permanentRules, null, "sin salida de --permanent no se inventan");
+eq(reach({ ...rocky, zones: [] }, tcp(22)), "unknown", "firewalld sin zona conocida: no se sabe (no «se llega»)");
 const ufwGuard = sshGuard(null, 22, []);
 eq(typeof lockoutProblem(ubuntu, { kind: "remove", rule: ubuntu.rules[0] }, ufwGuard), "string", "ufw: no se deja quitar el 22");
 eq(lockoutProblem(ubuntu, { kind: "remove", rule: ubuntu.rules[1] }, ufwGuard), null, "ufw: quitar 80,443 sí");
@@ -121,6 +127,8 @@ eq("error" in planChange(ubuntu, { kind: "remove", rule: ubuntu.rules[6] }), tru
 const trial = trialScript(rmRich, "job-1;x", 300);
 eq(trial.includes("M=/run/sshorus-fw-job-1x"), true, "la marca no lleva caracteres raros");
 eq(trial.indexOf("setsid") < trial.indexOf("--remove-rich-rule"), true, "la vuelta atrás se arma antes de aplicar");
+eq(trial.indexOf("systemd-run") < trial.indexOf("setsid"), true, "con systemd, la vuelta atrás va en su unidad (sobrevive a KillUserProcesses)");
+eq(trial.includes('--setenv=M="$M" --setenv=FWSAVE="$FWSAVE"'), true, "y la unidad recibe la marca y la copia");
 for (const [what, s] of [["prueba", trial], ["confirmar", confirmScript(rmRich, "a")], ["deshacer", undoScript(rmRich, "a")]] as const) {
   const r = spawnSync("sh", ["-n"], { input: s });
   eq(r.status, 0, `script de ${what}: sintaxis de sh correcta`);

@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use futures::stream::{self, StreamExt};
 
+use super::confine::{Confine, Listing};
 use super::filter::IgnoreRules;
-use super::plan::{remote_path, safe_rel, RemoteStamp};
+use super::plan::{remote_path, RemoteStamp};
 use crate::error::{AppError, AppResult};
 use crate::sftp::SftpStore;
 use crate::ssh::SshSession;
@@ -16,15 +17,16 @@ use crate::types::FileKind;
 const PARALLEL_DIRS: usize = 8;
 
 /// Archivos de `root` (recursivo, sin seguir enlaces ni entrar en lo ignorado), como mucho
-/// `limit`. Si la carpeta aún no existe, está vacía.
+/// `limit`, y lo que se vio por el camino. Si la carpeta aún no existe, está vacía.
 pub async fn list_tree(
     sftp: &SftpStore,
     ssh: &Arc<SshSession>,
     root: &str,
     rules: &IgnoreRules,
     limit: usize,
-) -> AppResult<HashMap<String, RemoteStamp>> {
+) -> AppResult<(HashMap<String, RemoteStamp>, Listing)> {
     let mut out = HashMap::new();
+    let mut seen = Listing::default();
     let mut level: Vec<String> = vec![String::new()];
     while !level.is_empty() && out.len() < limit {
         let lists: Vec<(String, AppResult<Vec<crate::types::FileEntry>>)> = stream::iter(level)
@@ -40,7 +42,10 @@ pub async fn list_tree(
         for (rel, r) in lists {
             let entries = match r {
                 Ok(e) => e,
-                Err(AppError::NotFound(_)) if rel.is_empty() => return Ok(out),
+                Err(AppError::NotFound(_)) if rel.is_empty() => {
+                    seen.missing = true;
+                    return Ok((out, seen));
+                }
                 Err(e) if rel.is_empty() => return Err(e),
                 // Una subcarpeta ilegible no impide comparar el resto.
                 Err(e) => {
@@ -48,8 +53,10 @@ pub async fn list_tree(
                     continue;
                 }
             };
+            seen.dirs.insert(rel.clone());
             for e in entries {
                 let child = if rel.is_empty() { e.name.clone() } else { format!("{rel}/{}", e.name) };
+                seen.kinds.insert(child.clone(), e.kind);
                 match e.kind {
                     FileKind::Dir if !rules.is_ignored(&child, true) => next.push(child),
                     FileKind::File if !rules.is_ignored(&child, false) => {
@@ -61,14 +68,21 @@ pub async fn list_tree(
         }
         level = next;
     }
-    Ok(out)
+    Ok((out, seen))
 }
 
 /// Borra en el servidor los archivos `rels` de `root` (lo que ya no está no es un error).
-pub async fn delete_files(sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, rels: &[String]) -> AppResult<()> {
+/// Devuelve cuántos no se borraron por quedar fuera de la carpeta (un enlace por el camino).
+pub async fn delete_files(sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, rels: &[String]) -> AppResult<usize> {
+    let mut confine = Confine::new(sftp, ssh, root, None);
+    let mut outside = 0;
     // De uno en uno: `delete` se para en el primero que ya no existe. Solo archivos y enlaces:
     // una carpeta del servidor nunca se borra entera por un archivo que faltaba en el PC.
-    for rel in rels.iter().filter(|r| safe_rel(r)) {
+    for rel in rels {
+        if !confine.can_delete(rel).await? {
+            outside += 1;
+            continue;
+        }
         let path = remote_path(root, rel);
         match sftp.stat(ssh, &path).await {
             Ok(e) if e.kind == FileKind::Dir => continue,
@@ -81,5 +95,5 @@ pub async fn delete_files(sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, r
             Err(e) => return Err(e),
         }
     }
-    Ok(())
+    Ok(outside)
 }

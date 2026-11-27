@@ -1,6 +1,7 @@
 //! Las sincronizaciones activas (sin Tauri): crear con la comparación inicial, pausar, quitar
 //! y avisar a la interfaz de cada cambio de estado.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -8,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
+use super::confine::{outside_warning, writable, Confine, Listing};
 use super::filter::IgnoreRules;
 use super::model::{SyncInfo, SyncPreview, SyncSpec, SyncState};
 use super::plan::{compare, remote_path};
@@ -84,8 +86,8 @@ impl Hub {
         self.env.emit(self.list());
     }
 
-    /// Foto del PC y comparación con el servidor.
-    async fn compare_now(&self, ssh: &Arc<SshSession>, spec: &SyncSpec) -> AppResult<(Snapshot, IgnoreRules, SyncPreview)> {
+    /// Foto del PC y comparación con el servidor (y lo que se vio del servidor).
+    async fn compare_now(&self, ssh: &Arc<SshSession>, spec: &SyncSpec) -> AppResult<(Snapshot, IgnoreRules, SyncPreview, Listing)> {
         let root = PathBuf::from(&spec.local_dir);
         let rules = rules_for(&root, &spec.ignore);
         let (r2, rules2) = (root.clone(), rules.clone());
@@ -93,9 +95,9 @@ impl Hub {
             .await
             .map_err(|_| AppError::Io("No se pudo leer la carpeta de tu PC".into()))?
             .map_err(AppError::Io)?;
-        let remote = list_tree(self.env.sftp(), ssh, &spec.remote_dir, &rules, MAX_FILES * 2).await?;
+        let (remote, listing) = list_tree(self.env.sftp(), ssh, &spec.remote_dir, &rules, MAX_FILES * 2).await?;
         let preview = compare(&snap, &remote);
-        Ok((snap, rules, preview))
+        Ok((snap, rules, preview, listing))
     }
 
     pub async fn preview(&self, session_id: &str, spec: SyncSpec) -> AppResult<SyncPreview> {
@@ -104,14 +106,19 @@ impl Hub {
         Ok(self.compare_now(&ssh, &spec).await?.2)
     }
 
+    fn already_synced(slots: &[Slot], session_id: &str, spec: &SyncSpec) -> AppResult<()> {
+        if slots.iter().any(|s| s.info.session_id == session_id && s.info.spec.remote_dir == spec.remote_dir) {
+            return Err(AppError::Invalid("Esa carpeta del servidor ya está sincronizada en esta conexión".into()));
+        }
+        Ok(())
+    }
+
     /// Une las carpetas: sube lo que toca según `opts` y empieza a vigilar.
     pub async fn start(self: &Arc<Self>, session_id: &str, spec: SyncSpec, opts: StartOptions) -> AppResult<SyncInfo> {
         let spec = check_spec(spec)?;
-        if self.lock().iter().any(|s| s.info.session_id == session_id && s.info.spec.remote_dir == spec.remote_dir) {
-            return Err(AppError::Invalid("Esa carpeta del servidor ya está sincronizada en esta conexión".into()));
-        }
+        Self::already_synced(&self.lock(), session_id, &spec)?;
         let ssh = self.env.session(session_id).await?;
-        let (snap, rules, preview) = self.compare_now(&ssh, &spec).await?;
+        let (snap, rules, preview, listing) = self.compare_now(&ssh, &spec).await?;
 
         let mut first = Vec::new();
         if opts.upload {
@@ -120,40 +127,49 @@ impl Hub {
                 first.extend(preview.remote_newer.iter());
             }
         }
+        let wanted: Vec<String> = first.iter().map(|p| p.rel.clone()).collect();
+        let mut confine = Confine::new(self.env.sftp(), &ssh, &spec.remote_dir, Some(&listing));
+        let (rels, outside) = writable(&mut confine, wanted).await;
         let root = PathBuf::from(&spec.local_dir);
-        let items: Vec<UploadItem> = first
+        let sizes: HashMap<&str, u64> = first.iter().map(|p| (p.rel.as_str(), p.size)).collect();
+        let items: Vec<UploadItem> = rels
             .iter()
-            .map(|p| UploadItem {
-                local: root.join(&p.rel),
-                remote: remote_path(&spec.remote_dir, &p.rel),
-                name: p.rel.clone(),
-                size: p.size,
+            .map(|rel| UploadItem {
+                local: root.join(rel),
+                remote: remote_path(&spec.remote_dir, rel),
+                name: rel.clone(),
+                size: sizes.get(rel.as_str()).copied().unwrap_or(0),
             })
             .collect();
-        let rels: Vec<String> = first.iter().map(|p| p.rel.clone()).collect();
-        let inflight = if items.is_empty() {
+
+        let warning = if outside > 0 { Some(outside_warning(outside, "subieron")) } else { snap.truncated.then(runner::too_many_warning) };
+        let info = SyncInfo {
+            id: uuid::Uuid::new_v4().to_string(),
+            session_id: session_id.to_string(),
+            spec: spec.clone(),
+            state: if items.is_empty() { SyncState::Idle } else { SyncState::Uploading },
+            pending: items.len() as u32,
+            files: snap.files.len() as u32,
+            last_file: None,
+            last_at: None,
+            error: None,
+            warning,
+            remembered: opts.remembered,
+        };
+        let token = CancellationToken::new();
+        let paused = Arc::new(AtomicBool::new(false));
+        {
+            // Otra vez, ya con el cerrojo: dos «Unir» a la vez pasaron juntas la primera.
+            let mut slots = self.lock();
+            Self::already_synced(&slots, session_id, &spec)?;
+            slots.push(Slot { info: info.clone(), token: token.clone(), paused: paused.clone() });
+        }
+        let inflight: Vec<(String, String)> = if items.is_empty() {
             Vec::new()
         } else {
             let (_, ids) = self.env.engine().upload_files(session_id, items, Conflict::Overwrite);
             rels.into_iter().zip(ids).collect()
         };
-
-        let info = SyncInfo {
-            id: uuid::Uuid::new_v4().to_string(),
-            session_id: session_id.to_string(),
-            spec: spec.clone(),
-            state: if inflight.is_empty() { SyncState::Idle } else { SyncState::Uploading },
-            pending: inflight.len() as u32,
-            files: snap.files.len() as u32,
-            last_file: None,
-            last_at: None,
-            error: None,
-            warning: snap.truncated.then(runner::too_many_warning),
-            remembered: opts.remembered,
-        };
-        let token = CancellationToken::new();
-        let paused = Arc::new(AtomicBool::new(false));
-        self.lock().push(Slot { info: info.clone(), token: token.clone(), paused: paused.clone() });
         self.emit();
         let r = Runner::new(self.clone(), &info, root, rules, snap, inflight);
         tokio::spawn(runner::run(r, token, paused));

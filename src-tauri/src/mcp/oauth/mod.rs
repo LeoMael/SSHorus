@@ -23,6 +23,7 @@ pub mod grant;
 pub mod metadata;
 pub mod page;
 pub mod pkce;
+mod public_addr;
 pub mod redirect;
 pub mod route;
 pub mod store;

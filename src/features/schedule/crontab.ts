@@ -114,8 +114,9 @@ export function writeCrontabSteps(user: string, before: string[], after: string[
     `mkdir -p ${CRON_BACKUP_DIR} && chmod 700 ${CRON_BACKUP_DIR}`,
     `b=${CRON_BACKUP_DIR}/${user}-$(date +%Y%m%d-%H%M%S)`,
     `crontab -l -u ${u} > "$b" 2>/dev/null || : > "$b"`,
+    // Al leerlo se quitan los «\r» (crontab con finales CRLF): se comparan igual, si no nunca coincidiría.
     "# Si alguien lo cambió desde que se leyó, no se toca",
-    `if [ "$(cat "$b")" != ${shQuote(old)} ]; then echo ${shQuote(`El crontab de ${user} cambió desde que se leyó: vuelve a leerlo`)} >&2; exit 1; fi`,
+    `if [ "$(tr -d '\\r' < "$b")" != ${shQuote(old)} ]; then echo ${shQuote(`El crontab de ${user} cambió desde que se leyó: vuelve a leerlo`)} >&2; exit 1; fi`,
     `printf '%s' ${shQuote(next)} | crontab -u ${u} -`,
     'echo "Hecho. Copia del anterior: $b"',
   ];

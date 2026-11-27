@@ -10,16 +10,13 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use super::model::{DistroTool, Finding, HostInfo, NoteLevel, RawOutput, ScanNote, SourceId};
+use super::parse::rpm::RPM_ARCHES;
 use super::parse::{section, sections};
 use super::rpmver::cmp_installed;
 
-/// `x86_64_v2`: AlmaLinux 10 para procesadores x86-64 más viejos. Si falta una, sus paquetes parecerían «sin
-/// versión corregida en tus repos» y no se ofrecería «Arreglar».
-const ARCHES: &[&str] = &["x86_64", "x86_64_v2", "noarch", "i686", "i586", "i386", "aarch64", "ppc64le", "s390x", "armv7hl", "ppc64", "riscv64"];
-
 fn name_of(name_arch: &str) -> Option<&str> {
     let (name, arch) = name_arch.rsplit_once('.')?;
-    (ARCHES.contains(&arch) && !name.is_empty()).then_some(name)
+    (RPM_ARCHES.contains(&arch) && !name.is_empty()).then_some(name)
 }
 
 fn looks_like_version(v: &str) -> bool {

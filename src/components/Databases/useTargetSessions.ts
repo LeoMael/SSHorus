@@ -15,6 +15,7 @@ import {
   readSchema,
   type DbContext,
 } from "../../features/databases/remote";
+import { savedCredential, withLockNote } from "../../features/databases/saved";
 import type { DbAuth, DbList, DbSchema, DbTarget } from "../../features/databases";
 
 export type SchemaLoad = { state: "loading"; execId: string } | { state: "ok"; schema: DbSchema } | { state: "error"; message: string };
@@ -64,16 +65,18 @@ export function useTargetSessions(ctx: DbContext, profileId: string, onSavedChan
   const open = useCallback(
     async (t: DbTarget, auth?: DbAuth): Promise<boolean> => {
       put(t.key, { phase: "opening" });
+      let locked = false;
       try {
-        const saved = auth ? null : await dbCreds.get(profileId, t.key).catch(() => null);
-        const o = auth ? await openWith(ctx, t, auth) : await openTarget(ctx, t, saved);
+        const cred = auth ? null : await savedCredential(profileId, t.key);
+        locked = !!cred?.locked;
+        const o = auth ? await openWith(ctx, t, auth) : await openTarget(ctx, t, cred?.saved ?? null);
         const schemas: Record<string, SchemaLoad> = o.schema ? { main: { state: "ok", schema: o.schema } } : {};
         const only = o.list?.databases.length === 1 ? o.list.databases[0].name : null;
         put(t.key, { phase: "open", auth: o.auth, list: o.list, database: o.schema ? "main" : only, schemas });
         if (only) void loadSchema(t, o.auth, only);
         return true;
       } catch (e) {
-        if (e instanceof DbAuthError) put(t.key, { phase: "need-auth", message: e.message });
+        if (e instanceof DbAuthError) put(t.key, { phase: "need-auth", message: withLockNote(e.message, locked) });
         else if (auth) put(t.key, { phase: "need-auth", message: errorMessage(e) });
         else put(t.key, { phase: "error", message: errorMessage(e) });
         return false;

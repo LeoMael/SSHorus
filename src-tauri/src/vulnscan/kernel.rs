@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::ecosystem::is_kernel;
 use super::model::{Finding, HostInfo, NoteLevel, Package, PackageManager, ScanNote};
 use super::osv::cmp_versions;
+use super::parse::rpm::RPM_ARCHES;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct KernelSplit {
@@ -27,8 +28,6 @@ pub struct KernelSplit {
     /// Versión del kernel nuevo si hay que reiniciar para usarlo.
     pub reboot_to: Option<String>,
 }
-
-const ARCHES: &[&str] = &["x86_64", "aarch64", "ppc64le", "s390x", "i686", "i586", "armv7hl", "noarch"];
 
 /// ¿La versión `v` del paquete fuente `source` es la del kernel en uso (`uname -r`)?
 fn is_running(pm: PackageManager, uname_r: &str, v: &str, binaries: &[&Package]) -> bool {
@@ -57,7 +56,7 @@ fn version_from_uname(pm: PackageManager, uname_r: &str) -> Option<String> {
     match pm {
         PackageManager::Rpm => {
             let (base, arch) = uname_r.rsplit_once('.')?;
-            ARCHES.contains(&arch).then(|| base.to_string())
+            RPM_ARCHES.contains(&arch).then(|| base.to_string())
         }
         PackageManager::Apk => {
             // «6.6.31-0-lts» → «6.6.31-r0».
@@ -151,7 +150,7 @@ pub fn notes(k: &KernelSplit, host: &HostInfo) -> Vec<ScanNote> {
 /// --default-kernel`) es otro. Pasa en VPS cuyo cargador de arranque no se actualizó.
 pub fn boot_note(reboot_to: Option<&str>, boot_kernel: Option<&str>, uname_r: &str) -> Option<String> {
     let boot = boot_kernel?;
-    let arch = uname_r.rsplit_once('.').map(|(_, a)| a).filter(|a| ARCHES.contains(a));
+    let arch = uname_r.rsplit_once('.').map(|(_, a)| a).filter(|a| RPM_ARCHES.contains(a));
     match reboot_to {
         Some(v) if !boot.starts_with(v) => {
             let image = match arch {

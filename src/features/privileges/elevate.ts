@@ -30,6 +30,20 @@ export const EXIT_SUDO_DENIED = 96;
 export const EXIT_SUDO_BAD_PASSWORD = 97;
 export const EXIT_NEED_PASSWORD = 98;
 
+/**
+ * sudo pide la contraseña de root (`Defaults targetpw` o `rootpw`, típico de openSUSE), no la del usuario. Se
+ * sabe por el aviso de sudo: `%p` es el usuario cuya contraseña pide. Se escribe junto a la marca de
+ * contraseña incorrecta.
+ */
+const ROOT_PW_MARK = "__TV_SUDO_ROOTPW__";
+export const ROOT_PW_TEXT =
+  "En este servidor sudo pide la contraseña de root, no la tuya (opción «Defaults targetpw», típica de openSUSE): escribe la de root, o pide que quiten esa línea de /etc/sudoers.";
+
+/** El envoltorio vio que sudo pedía la contraseña de root. */
+export function asksRootPassword(stderr: string): boolean {
+  return stderr.includes(ROOT_PW_MARK);
+}
+
 const MARK = {
   [EXIT_TTY_REQUIRED]: "__TV_SUDO_TTY__",
   [EXIT_SUDO_DENIED]: "__TV_SUDO_DENIED__",
@@ -57,8 +71,10 @@ export function wrapScript(inner: string, el: Elevation): string {
     case "password":
       return [
         "IFS= read -r p",
-        `if ! e=$(printf '%s\\n' "$p" | LC_ALL=C sudo -k -S -p '' -v 2>&1 >/dev/null); then`,
+        `if ! e=$(printf '%s\\n' "$p" | LC_ALL=C sudo -k -S -p '<sshorus:%p>' -v 2>&1 >/dev/null); then`,
+        `  w=; case "$e" in *"<sshorus:root>"*) w=1 ;; esac; e=$(printf '%s\\n' "$e" | sed 's/<sshorus:[^>]*>//g')`,
         `  case "$e" in *tty*) ${fail(EXIT_TTY_REQUIRED)} ;; *"may not run"*|*"not in the sudoers"*|*"not allowed"*) ${fail(EXIT_SUDO_DENIED)} ;; esac`,
+        `  [ -n "$w" ] && echo ${ROOT_PW_MARK} >&2`,
         `  ${fail(EXIT_SUDO_BAD_PASSWORD)}`,
         "fi",
         `{ printf '%s\\n' "$p"; cat; } | sudo -k -S -p '' sh -c ${q}`,

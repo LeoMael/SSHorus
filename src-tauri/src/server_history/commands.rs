@@ -1,13 +1,10 @@
 //! Comandos Tauri del historial por servidor: envoltorios finos sobre `store` y `redact`.
 //! Solo los usa la interfaz: el servidor MCP no tiene ninguna herramienta que lea este historial.
 
-use zeroize::Zeroizing;
-
 use super::model::HistoryEvent;
-use super::redact::redact_event;
+use super::redact::{redact_event, saved_secrets};
 use super::store::HistoryStore;
 use crate::error::{AppError, AppResult};
-use crate::storage::secrets;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tokio::task::spawn_blocking(f)
@@ -20,10 +17,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
 pub async fn server_history_append(server_id: String, event: HistoryEvent) -> AppResult<HistoryEvent> {
     blocking(move || {
         // Si la bóveda está bloqueada o no hay llavero, se tapa igual por forma (`redact`).
-        let known: Vec<Zeroizing<String>> = [server_id.clone(), secrets::sudo_id(&server_id)]
-            .iter()
-            .filter_map(|id| secrets::get_secret(id).ok().flatten().map(Zeroizing::new))
-            .collect();
+        let known = saved_secrets(&server_id);
         let refs: Vec<&str> = known.iter().map(|s| s.as_str()).collect();
         let mut ev = event;
         redact_event(&mut ev, &refs);

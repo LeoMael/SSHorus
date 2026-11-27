@@ -1,7 +1,6 @@
 // Ejecuta una auditoría: el script propio, Puertos y Sitios web (los de Administración) con la elevación
 // disponible, y el último informe del escáner. No instala ni cambia nada. Guarda el informe en el historial.
 // También vuelve a comprobar lo arreglado y guarda el informe actualizado (así no reaparece al abrirlo).
-import { create } from "zustand";
 import { audit, type AuditReport, type Check } from "../../api/audit";
 import { vulnscan } from "../../api/vulnscan";
 import { parsePorts, parseWeb, PORTS_SCRIPT, WEB_SCRIPT, type PortsResult, type WebResult } from "../admin";
@@ -10,24 +9,10 @@ import { runChecks, type AuditInput } from "./checks";
 import { mergeRecheck, recheckCategories, recheckOutcome, type RecheckOutcome } from "./recheck";
 import { AUDIT_SCRIPT } from "./script";
 import { scoreChecks } from "./score";
+import { useAuditRun } from "./runState";
 import { readUserContainers, type UserContainersRead } from "./userContainers";
 
-interface AuditRunState {
-  /** Paso en curso por sesión (no está = no se audita). */
-  running: Record<string, string>;
-  set: (sessionId: string, step: string | null) => void;
-}
-
-export const useAuditRun = create<AuditRunState>((set) => ({
-  running: {},
-  set: (sessionId, step) =>
-    set((s) => {
-      const running = { ...s.running };
-      if (step === null) delete running[sessionId];
-      else running[sessionId] = step;
-      return { running };
-    }),
-}));
+export { useAuditRun };
 
 function onElevationError(sessionId: string, e: ElevationError | null) {
   if (e?.failure === "need-password") refreshPrivilege(sessionId);

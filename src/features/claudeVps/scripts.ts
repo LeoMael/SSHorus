@@ -1,6 +1,6 @@
 // Scripts sin secretos para «Claude Code en este servidor»: ver qué hay y quitar la cuenta. Puros, sin React
 // ni Tauri. Corren como el usuario con el que se entró (POSIX sh, también busybox).
-import { BACKUP_FILE, CREDS_FILE, DIR, ENV_FILE, FISH_FILE, RC_FILES, RC_MARK, SESSION_MARK, TOKEN_FILE } from "./layout";
+import { BACKUP_FILE, CREATED_PREFIX, CREDS_FILE, DIR, ENV_FILE, FISH_FILE, RC_FILES, RC_MARK, SESSION_MARK, TOKEN_FILE, TOKEN_TMP } from "./layout";
 
 /** Sitios donde suele quedar `claude` aunque no esté en el PATH de un canal sin terminal. */
 const CLAUDE_PLACES = ["$HOME/.local/bin/claude", "$HOME/.claude/local/claude", "$HOME/.npm-global/bin/claude", "/usr/local/bin/claude"];
@@ -83,12 +83,13 @@ export const REMOVE_SCRIPT = [
   `  rm -f "${SESSION_MARK}" && echo session=1`,
   `fi`,
   `if [ -f "${TOKEN_FILE}" ] || [ -f "${ENV_FILE}" ]; then echo token=1; fi`,
-  `rm -f "${TOKEN_FILE}" "${ENV_FILE}" "${FISH_FILE}"`,
+  `rm -f "${TOKEN_FILE}" "${ENV_FILE}" "${FISH_FILE}" "${TOKEN_TMP}"*`,
   `for f in ${RC_FILES.join(" ")}; do`,
   `  r="$HOME/$f"`,
   `  if [ -f "$r" ] && grep -qF "$m" "$r"; then`,
   `    grep -vF "$m" "$r" > "$r.sshorus-tmp"; cat "$r.sshorus-tmp" > "$r" && rm -f "$r.sshorus-tmp"`,
   `  fi`,
+  `  if [ -f "${CREATED_PREFIX}$f" ]; then { [ -s "$r" ] || rm -f "$r"; }; rm -f "${CREATED_PREFIX}$f"; fi`,
   `done`,
   `rmdir "${DIR}" 2>/dev/null`,
   `echo end=1`,

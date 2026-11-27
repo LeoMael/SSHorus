@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
+use super::confine::{outside_warning, writable, Confine};
 use super::debounce::{Debouncer, QUIET_MS};
 use super::filter::IgnoreRules;
 use super::hub::Hub;
@@ -84,7 +85,7 @@ impl Runner {
         if self.connected
             && let Some(ready) = self.deb.take_ready(now_ms(), &self.inflight.keys().cloned().collect::<HashSet<_>>())
         {
-            self.upload(&ready.changed);
+            self.upload(ready.changed).await;
             if !ready.removed.is_empty() && self.spec.delete_remote {
                 self.delete(&ready.removed).await;
             }
@@ -142,7 +143,16 @@ impl Runner {
         }
     }
 
-    fn upload(&mut self, rels: &[String]) {
+    async fn upload(&mut self, rels: Vec<String>) {
+        if rels.is_empty() {
+            return;
+        }
+        let Ok(ssh) = self.hub.env.session(&self.session_id).await else { return };
+        let mut confine = Confine::new(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, None);
+        let (rels, outside) = writable(&mut confine, rels).await;
+        if outside > 0 {
+            self.warning = Some(outside_warning(outside, "subieron"));
+        }
         let items: Vec<UploadItem> = rels
             .iter()
             .filter_map(|rel| {
@@ -172,8 +182,10 @@ impl Runner {
             return;
         }
         let Ok(ssh) = self.hub.env.session(&self.session_id).await else { return };
-        if let Err(e) = delete_files(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, rels).await {
-            self.error = Some(format!("No se pudo borrar en el servidor: {e}"));
+        match delete_files(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, rels).await {
+            Ok(0) => {}
+            Ok(outside) => self.warning = Some(outside_warning(outside, "borraron")),
+            Err(e) => self.error = Some(format!("No se pudo borrar en el servidor: {e}")),
         }
     }
 

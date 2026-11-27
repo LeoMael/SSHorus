@@ -3,7 +3,8 @@
 //!
 //! - `filter`: qué no se sincroniza (fijos, `.sshorusignore`, lista del diálogo).
 //! - `snapshot`: foto de la carpeta del PC y diferencias; `debounce`: agrupar ráfagas.
-//! - `plan`: comparación inicial y seguridad de los borrados; `remote`: leer y borrar en el servidor.
+//! - `plan`: comparación inicial y seguridad de los borrados; `remote`: leer y borrar en el servidor;
+//!   `confine`: que nada se escriba ni borre fuera de la carpeta por un enlace simbólico.
 //! - `runner`: el vigilante de cada sincronización (sondeo); `hub`: las activas (sin Tauri).
 //! - `saved`: las guardadas por servidor (`folder_syncs.json`); `commands`: comandos Tauri.
 //!
@@ -12,6 +13,7 @@
 //! vive mientras su conexión esté abierta.
 
 pub mod commands;
+mod confine;
 mod debounce;
 mod filter;
 mod hub;

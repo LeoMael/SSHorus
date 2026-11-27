@@ -54,16 +54,33 @@ export function sshPortsToOpen(report: FwReport, g: SshGuard): number[] {
   return g.ports.filter((p) => reach(after, queryFor(p, g)) !== "allowed");
 }
 
-/** Motivo para NO hacer el cambio (te dejaría fuera), o null si es seguro. */
-export function lockoutProblem(report: FwReport, change: FwChange, g: SshGuard): string | null {
-  if (change.kind !== "remove") return null;
+/** El primer puerto de SSH que dejaría de poder entrar al quitar la regla, o null. */
+function cutPort(report: FwReport, change: FwChange & { kind: "remove" }, g: SshGuard): number | null {
   const after = simulate(report, change);
   for (const port of g.ports) {
     if (ruleCovers(change.rule, port, "tcp", report) === false) continue;
     const q = queryFor(port, g);
     if (reach(after, q) === "allowed") continue;
     if (reach(report, q) === "blocked") continue;
-    return `Esta regla deja entrar SSH (puerto ${port}), que es por donde entra SSHorus: si la quitas te quedarías fuera. Abre antes el puerto ${port} de otra forma.`;
+    return port;
+  }
+  return null;
+}
+
+/**
+ * Motivo para NO hacer el cambio (te dejaría fuera), o null si es seguro. En firewalld mira también las
+ * reglas guardadas: al confirmar se quita también de ahí, y lo que solo estaba abierto «hasta recargar»
+ * desaparecería al reiniciar.
+ */
+export function lockoutProblem(report: FwReport, change: FwChange, g: SshGuard): string | null {
+  if (change.kind !== "remove") return null;
+  const now = cutPort(report, change, g);
+  if (now !== null) {
+    return `Esta regla deja entrar SSH (puerto ${now}), que es por donde entra SSHorus: si la quitas te quedarías fuera. Abre antes el puerto ${now} de otra forma.`;
+  }
+  const saved = report.tool === "firewalld" && report.permanentRules ? cutPort({ ...report, rules: report.permanentRules }, change, g) : null;
+  if (saved !== null) {
+    return `En la configuración guardada de firewalld, esta regla es la que deja entrar SSH (puerto ${saved}): al reiniciar o recargar firewalld te quedarías fuera. Abre antes el puerto ${saved} de forma permanente.`;
   }
   return null;
 }

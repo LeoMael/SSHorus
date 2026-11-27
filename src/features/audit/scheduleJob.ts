@@ -47,11 +47,14 @@ export function startScheduledAudit(targets: ProjectAuditTarget[], onDone: (outc
           const prev: AuditReport | null = await audit.latest(t.profileId).catch(() => null);
           await auditServer(ctx, t, owned);
           const row = useProjectAudit.getState().rows[t.profileId];
-          const ok = row?.status === "done" && !!row.report;
+          // Si SSHorus se bloqueó mientras, pudo auditarse sin lo guardado (sin sudo) y «empeorar» de más: no
+          // se compara y cuenta como no auditado (se repite al desbloquear).
+          const cutByLock = !!useLock.getState().status?.locked;
+          const ok = row?.status === "done" && !!row.report && !cutByLock;
           outcomes.push({
             profileId: t.profileId,
             name: t.name,
-            error: ok ? null : (row?.error ?? CANCELED),
+            error: ok ? null : cutByLock ? CANCELED : (row?.error ?? CANCELED),
             diff: ok && row.report ? auditDiff(row.report, prev) : null,
           });
           mark(i, ok ? "done" : "error");

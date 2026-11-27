@@ -154,3 +154,65 @@ async fn live_folder_sync_uploads_saved_files() {
     sftp.delete(&session, std::slice::from_ref(&remote)).await.unwrap();
     std::fs::remove_dir_all(&local).unwrap();
 }
+
+/// Enlaces simbólicos del servidor dentro de la carpeta: nada se sube ni se borra fuera de ella.
+#[tokio::test]
+#[ignore]
+async fn live_folder_sync_never_leaves_the_folder_through_links() {
+    use crate::snippets::exec;
+    let session = connect_test_server().await;
+    let env = Arc::new(TestEnv { session: session.clone(), sftp: SftpStore::default(), engine: Mutex::new(None) });
+    let hub = Hub::new(Arc::new(SyncTestEnv(env.clone())));
+    let sftp = &env.sftp;
+    let base = format!("/config/tmp-foldersync-links-{}", uuid::Uuid::new_v4().simple());
+    let root = format!("{base}/raiz");
+    let setup = format!(
+        "mkdir -p {root}/real {base}/fuera && echo secreto > {base}/fuera/borrar.txt && \
+         ln -s ../fuera {root}/enlace && ln -s ../fuera/f.txt {root}/f.txt && ln -s real {root}/dentro"
+    );
+    exec::run(&session, &setup, 10).await.unwrap();
+    let local = std::env::temp_dir().join(format!("sshorus-foldersync-links-{}", uuid::Uuid::new_v4()));
+    for d in ["enlace", "real", "dentro", "nuevo"] {
+        std::fs::create_dir_all(local.join(d)).unwrap();
+    }
+    for f in ["enlace/a.txt", "enlace/borrar.txt", "f.txt", "real/b.txt", "dentro/c.txt", "nuevo/d.txt"] {
+        std::fs::write(local.join(f), f).unwrap();
+    }
+    let read = async |p: String| sftp.read_text(&session, &p, 1 << 20).await.ok().map(|t| t.content);
+    let sid = session.info.id.clone();
+
+    // Dos «Unir» a la vez de la misma carpeta: solo una sale bien.
+    let opts = StartOptions { upload: true, overwrite_newer: false, remembered: false };
+    let spec = spec_of(&local, &root);
+    let (a, b) = tokio::join!(hub.start(&sid, spec.clone(), opts), hub.start(&sid, spec, opts));
+    assert!(a.is_ok() != b.is_ok(), "una sola sincronización de la misma carpeta");
+    let info = a.or(b).unwrap();
+    assert_eq!(hub.list().len(), 1);
+    assert!(info.warning.as_deref().is_some_and(|w| w.contains("No se subieron 3")), "{:?}", info.warning);
+    wait_for("subida inicial", async || {
+        read(format!("{root}/real/b.txt")).await.is_some()
+            && read(format!("{root}/real/c.txt")).await.is_some()
+            && read(format!("{root}/nuevo/d.txt")).await.is_some()
+    })
+    .await;
+    assert!(read(format!("{base}/fuera/a.txt")).await.is_none(), "no sube por un enlace que sale");
+    assert!(read(format!("{base}/fuera/f.txt")).await.is_none(), "no escribe por un enlace roto");
+    assert_eq!(read(format!("{base}/fuera/borrar.txt")).await.as_deref(), Some("secreto\n"), "no pisa lo de fuera");
+    hub.remove(&info.id);
+
+    // Ya vigilando, con «borrar también en el servidor».
+    let spec = SyncSpec { delete_remote: true, ..spec_of(&local, &root) };
+    let opts = StartOptions { upload: false, overwrite_newer: false, remembered: false };
+    let info = hub.start(&sid, spec, opts).await.unwrap();
+    std::fs::write(local.join("enlace/nuevo.txt"), "x").unwrap();
+    std::fs::write(local.join("real/e.txt"), "e").unwrap();
+    wait_for("subida vigilando", async || read(format!("{root}/real/e.txt")).await.is_some()).await;
+    wait_for("aviso de subida", async || hub.list()[0].warning.as_deref().is_some_and(|w| w.contains("No se subieron 1"))).await;
+    assert!(read(format!("{base}/fuera/nuevo.txt")).await.is_none());
+    std::fs::remove_file(local.join("enlace/borrar.txt")).unwrap();
+    wait_for("aviso de borrado", async || hub.list()[0].warning.as_deref().is_some_and(|w| w.contains("borraron"))).await;
+    assert_eq!(read(format!("{base}/fuera/borrar.txt")).await.as_deref(), Some("secreto\n"), "no borra por un enlace");
+    hub.remove(&info.id);
+    exec::run(&session, &format!("rm -rf {base}"), 10).await.unwrap();
+    std::fs::remove_dir_all(&local).unwrap();
+}

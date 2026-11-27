@@ -26,8 +26,10 @@ export const FIREWALL_SCRIPT = [
   "  echo @@fwddef; firewall-cmd --get-default-zone 2>/dev/null",
   "  Z=$(firewall-cmd --list-all-zones 2>/dev/null)",
   "  echo @@fwdzones; printf '%s\\n' \"$Z\"",
+  "  P=$(firewall-cmd --permanent --list-all-zones 2>/dev/null)",
+  "  echo @@fwdperm; printf '%s\\n' \"$P\"",
   "  echo @@fwdsvc",
-  "  for s in $(printf '%s\\n' \"$Z\" | awk '/^  services:/{for(i=2;i<=NF;i++)print $i}' | sort -u); do",
+  "  for s in $(printf '%s\\n%s\\n' \"$Z\" \"$P\" | awk '/^  services:/{for(i=2;i<=NF;i++)print $i}' | sort -u); do",
   "    echo \"svc $s\"",
   "    for d in /etc/firewalld/services /usr/lib/firewalld/services; do [ -r \"$d/$s.xml\" ] && { grep -o '<port [^>]*>' \"$d/$s.xml\"; break; }; done",
   "  done",
@@ -65,6 +67,17 @@ function managedOf(chains: FwChain[]): FwRule[] {
   return chains.flatMap((c) => c.rules.filter((r) => r.managedBy));
 }
 
+/**
+ * Reglas guardadas (`--permanent`) de las mismas zonas en uso. La salida de `--permanent` no dice qué
+ * zona está activa: se toma de la de ahora. null si no se pudo leer.
+ */
+function permanentRules(lines: string[], live: FwReport): FwRule[] | null {
+  const zones = parseZones(lines, live.defaultZone);
+  if (!zones.length) return null;
+  const active = new Set(live.zones.filter((z) => z.active).map((z) => z.name));
+  return zoneRules(zones.map((z) => ({ ...z, active: active.has(z.name) })), live.services).filter((r) => !engineOf(r.place));
+}
+
 export function parseFirewallReport(stdout: string): FwReport {
   const s = splitSections(stdout);
   const get = (k: string) => s.get(k) ?? [];
@@ -99,6 +112,7 @@ export function parseFirewallReport(stdout: string): FwReport {
     for (const r of rules) r.managedBy = engineOf(r.place);
     report.rules = rules.filter((r) => !r.managedBy);
     report.managed.unshift(...rules.filter((r) => r.managedBy));
+    report.permanentRules = permanentRules(get("fwdperm"), report);
     // Con polkit, firewall-cmd a veces responde sin root: entonces las reglas también se ven.
     return withNote({ ...report, tool: "firewalld", active: true, readable: root || report.zones.length > 0 });
   }

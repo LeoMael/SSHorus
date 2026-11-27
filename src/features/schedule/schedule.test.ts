@@ -108,6 +108,10 @@ eq(spawnSync("cat", [store], { encoding: "utf8" }).stdout, "MAILTO=x\n0 3 * * * 
 ok(/Copia del anterior/.test(w.stdout), "deja copia");
 const again = run(`${fake(store)}${steps.join("\n")}`);
 ok(again.status !== 0 && /cambió desde que se leyó/.test(again.stderr), "si cambió desde que se leyó, no se toca");
+spawnSync("sh", ["-c", `printf 'MAILTO=x\\r\\n0 3 * * * a\\r\\n' > ${store}`], { encoding: "utf8" });
+const crlf = writeCrontabSteps("ana", ["MAILTO=x", "0 3 * * * a"], ["MAILTO=x"]).map((s) => s.replace("/var/backups/sshorus-cron", tmp));
+ok(run(`${fake(store)}${crlf.join("\n")}`).status === 0, "un crontab con finales CRLF también se puede cambiar");
+eq(spawnSync("cat", [store], { encoding: "utf8" }).stdout, "MAILTO=x\n", "y queda con finales normales");
 spawnSync("rm", ["-rf", tmp], { encoding: "utf8" });
 
 // ───────── Lectura completa ─────────

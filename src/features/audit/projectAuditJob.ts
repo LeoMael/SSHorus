@@ -23,6 +23,7 @@ import {
 } from "../privileges";
 import { PROJECT_AUDIT_CONCURRENCY, projectAuditSentence, runPool, type ServerAuditRow } from "./projectAudit";
 import { openProjectAudit, patchAuditRow, setProjectJob, useProjectAudit } from "./projectStore";
+import { serverAuditBusy } from "./busy";
 import { runAudit } from "./run";
 
 export const PROJECTAUDIT_JOB = "projectaudit";
@@ -83,12 +84,15 @@ export async function auditServer(ctx: JobCtx, t: ProjectAuditTarget, owned: Set
 }
 
 /**
- * Empieza a auditar `targets` (o devuelve la tarea que ya audita ese proyecto). Lo que pasa con cada servidor
- * queda en `useProjectAudit.rows`.
+ * Empieza a auditar `targets` (o devuelve la tarea que ya audita ese proyecto; null si todos se están
+ * auditando ya en otra tarea). Lo que pasa con cada servidor queda en `useProjectAudit.rows`.
  */
-export function startProjectAudit(o: { projectId: string; projectName: string; targets: ProjectAuditTarget[] }): string {
-  const running = useProjectAudit.getState().jobs[o.projectId];
+export function startProjectAudit(req: { projectId: string; projectName: string; targets: ProjectAuditTarget[] }): string | null {
+  const running = useProjectAudit.getState().jobs[req.projectId];
   if (running) return running;
+  // Los que ya se están auditando (la programada, otro proyecto o a mano) siguen con esa tarea.
+  const o = { ...req, targets: req.targets.filter((t) => !serverAuditBusy(t.profileId)) };
+  if (!o.targets.length) return null;
   for (const t of o.targets) patchAuditRow(t.profileId, { status: "queued", step: null, error: null });
   const id = startJob({
     kind: PROJECTAUDIT_JOB,

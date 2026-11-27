@@ -114,6 +114,9 @@ eq(jr.length, 4, "dos cárceles y dos bloqueadas");
 ok(jr[3].status === "bad" && /te conectas/.test(jr[3].detail), "avisa si la bloqueada es tu IP");
 eq(jr[2].change?.steps, ["fail2ban-client set 'sshd' unbanip '203.0.113.7'"], "desbloquear, citado");
 eq(unbanChange("sshd", "1.2.3.4; reboot"), null, "IP rara: no");
+eq(unbanChange("sshd", "::ffff:203.0.113.7")?.steps, ["fail2ban-client set 'sshd' unbanip '::ffff:203.0.113.7'"], "IPv4 escrita como IPv6: también");
+eq(unbanChange("sshd", "::ffff:1.2.3.4;x"), null, "… pero sin nada detrás");
+eq(jailRows({ installed: true, noread: false, running: true, jails: [{ name: "sshd", failedNow: 0, failedTotal: 0, bannedNow: 1, bannedTotal: 1, banned: ["::ffff:198.51.100.2"], source: null }] }, "198.51.100.2")[1].status, "bad", "y se reconoce como la tuya");
 eq(parseFail2ban(["@none"]).installed, false, "no instalado");
 
 // ───────── sysctl ─────────

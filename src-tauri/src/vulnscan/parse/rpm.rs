@@ -55,15 +55,20 @@ pub fn parse_qa(text: &str) -> Vec<(Package, Option<String>)> {
     out
 }
 
+/// Arquitecturas de RPM: la única lista para NEVRA (`split_nevra`), `check-update` (`repo.rs`) y `uname -r`
+/// (`kernel.rs`). Era la suma de las tres que había: lo que antes se reconocía se sigue reconociendo igual.
+/// `x86_64_v2`: AlmaLinux 10 para procesadores x86-64 más viejos. Si falta una, sus paquetes parecerían
+/// «sin versión corregida en tus repos» y no se ofrecería «Arreglar».
+pub const RPM_ARCHES: &[&str] = &[
+    "x86_64", "x86_64_v2", "noarch", "i686", "i586", "i386", "aarch64", "ppc64le", "s390x", "armv7hl", "ppc64", "riscv64", "src",
+];
+
 /// Partes de un NEVRA («openssl-libs-1:3.5.9-1.fc44.x86_64»): (nombre, «epoch:versión-release»).
 pub fn split_nevra(nevra: &str) -> Option<(String, String)> {
     let s = nevra.trim();
     // Quitar la arquitectura si la hay (último «.algo» que no tenga guiones).
-    const ARCHES: &[&str] = &[
-        "x86_64", "noarch", "i686", "i386", "aarch64", "ppc64le", "s390x", "armv7hl", "src", "ppc64", "riscv64",
-    ];
     let s = match s.rsplit_once('.') {
-        Some((head, arch)) if ARCHES.contains(&arch) => head,
+        Some((head, arch)) if RPM_ARCHES.contains(&arch) => head,
         _ => s,
     };
     let i = s.rfind('-')?;
