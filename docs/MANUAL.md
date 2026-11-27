@@ -126,7 +126,7 @@ Este manual también está dentro de SSHorus: pulsa el botón **?** de la barra 
   conectarte y lo recuerda para la próxima vez. Si nunca te conectaste, se fía de la **Contraseña de sudo** del
   servidor (**Guardar** o **La de la conexión**). Sin datos, no hay marca.
 - Clic derecho en la fila del servidor: **Conectar todas las cuentas**, **Ejecutar comando en estas cuentas…** y
-  **Renombrar máquina…** para ponerle un nombre propio (p. ej. «VPS de la tesis») en vez del host. Déjalo vacío para
+  **Renombrar máquina…** para ponerle un nombre propio (p. ej. «VPS de la tesis»); el host se sigue viendo al lado, más tenue. Déjalo vacío para
   volver al host. El buscador también lo encuentra por ese nombre.
 
 ## Terminal

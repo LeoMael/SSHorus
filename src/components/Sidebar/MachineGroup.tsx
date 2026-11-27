@@ -98,7 +98,10 @@ function MachineGroup({ api, node, projectId, q }: { api: RowApi; node: MachineN
             />
           )}
         </span>
-        <span className="sb-name sb-machine-name">{node.label}</span>
+        <span className="sb-name sb-machine-name">
+          {node.label}
+          {named && <span className="sb-machine-host">{node.host}</span>}
+        </span>
         <span className="sb-count">{count}</span>
       </div>
       {open &&

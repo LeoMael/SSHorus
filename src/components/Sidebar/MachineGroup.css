@@ -6,6 +6,13 @@
   flex: 1 1 auto;
   font-weight: 500;
 }
+/* Con nombre propio, el host se sigue viendo al lado, más tenue. */
+.sb-machine-host {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--text-muted);
+}
 .sb-sudo {
   flex: none;
   font-size: 10px;

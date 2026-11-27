@@ -6,6 +6,9 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Cambiado
+- **Barra lateral:** una máquina con nombre propio («Renombrar máquina…») sigue mostrando su host al lado, más tenue.
+
 ## [1.0.0-beta.7] - 2026-11-27
 
 ### Añadido
