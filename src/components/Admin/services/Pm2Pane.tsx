@@ -3,7 +3,7 @@
 // enseña antes su comando exacto y va como tarea, como el resto de Servicios.
 import { useCallback, useState, type ReactNode } from "react";
 import { AlertTriangle, Boxes, RefreshCw } from "lucide-react";
-import type { Pm2AppGroup, Pm2User } from "../../../features/procManager";
+import { groupApps, type Pm2AppGroup, type Pm2User } from "../../../features/procManager";
 import { loadPm2, pm2Apps, SERVICES_JOB, type Pm2Change } from "../../../features/services";
 import { ConfigChangeDialog } from "../config/ConfigChangeDialog";
 import { useAdmin } from "../context";
@@ -13,15 +13,16 @@ import { Pm2UserBlock } from "./Pm2UserBlock";
 import "./Pm2.css";
 
 export function Pm2Pane({ scopeSelect }: { scopeSelect: ReactNode }) {
-  const { sessionId, elevation, disabled } = useAdmin();
+  const { sessionId, elevation, disabled, info, me: adminMe } = useAdmin();
+  const me = info?.user ?? adminMe;
   const entry = pm2Apps.useEntry(sessionId);
   const [change, setChange] = useState<Pm2Change | null>(null);
   const [logs, setLogs] = useState<{ user: Pm2User; app: Pm2AppGroup } | null>(null);
   const data = entry.data;
-  const load = useCallback(() => void loadPm2(sessionId, elevation), [sessionId, elevation]);
+  const load = useCallback(() => void loadPm2(sessionId, elevation, me), [sessionId, elevation, me]);
   useTabRead({ sessionId, jobKind: SERVICES_JOB, hasData: !!data, elevatedData: !!data?.elevated, disabled, elevation, load });
 
-  const apps = data?.users.reduce((n, u) => n + new Set(u.apps.map((a) => a.name)).size, 0) ?? 0;
+  const apps = data?.users.reduce((n, u) => n + groupApps(u.apps).length, 0) ?? 0;
 
   return (
     <>
@@ -53,13 +54,13 @@ export function Pm2Pane({ scopeSelect }: { scopeSelect: ReactNode }) {
       ) : (
         <div className="pm2-list">
           {data.users.map((u) => (
-            <Pm2UserBlock key={u.user} u={u} me={data.me} disabled={disabled} onChange={setChange} onLogs={(app) => setLogs({ user: u, app })} />
+            <Pm2UserBlock key={`${u.user}:${u.pm2Home}`} u={u} me={data.me} disabled={disabled} onChange={setChange} onLogs={(app) => setLogs({ user: u, app })} />
           ))}
         </div>
       )}
       {data && (
         <div className="adm-statusbar">
-          pm2 · {apps} apps · {data.users.length} usuarios
+          pm2 · {apps} apps · {new Set(data.users.map((u) => u.user)).size} usuarios
           {entry.loading && <RefreshCw size={11} className="adm-spin" />}
         </div>
       )}

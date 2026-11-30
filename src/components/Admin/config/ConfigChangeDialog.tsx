@@ -101,7 +101,7 @@ export function ConfigChangeDialog({ change, onClose, kind, area, asMe }: { chan
         {!asMe && <NeedSudo />}
         <div className="adm-review-label">{elevationText(elevation)}</div>
         <pre className="adm-cmd" aria-label="Comandos que se ejecutarán">
-          {change.steps.join("\n")}
+          {(change.show ?? change.steps).join("\n")}
         </pre>
         {change.danger && phase === "idle" && guard?.state !== "blocked" && (
           <label className="field adm-confirm-word">

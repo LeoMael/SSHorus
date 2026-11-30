@@ -3,7 +3,7 @@
 import { errorMessage } from "../../api/core";
 import { splitSections } from "../../lib/remote";
 import { failureText, readElevated, runScript, type Elevation } from "../privileges";
-import { parseDiscovery, parsePm2User, stripAnsi, type Pm2Candidate } from "./pm2Parse";
+import { connectedUser, parseDiscovery, parsePm2User, stripAnsi, type Pm2Candidate } from "./pm2Parse";
 import { asUserScript, PM2_DISCOVER_SCRIPT, pm2Lines, pm2LogsArgs, pm2UserScript } from "./pm2Script";
 import type { Pm2Read, Pm2Target, Pm2User } from "./types";
 
@@ -13,12 +13,14 @@ const hasSudo = (el: Elevation | null): el is Elevation => !!el && el.kind !== "
 export interface Pm2ReadOpts {
   /** null = sin sudo. */
   elevation: Elevation | null;
-  /** Solo estos usuarios (p. ej. el dueño de un puerto). */
-  only?: string[];
+  /** Usuario conectado (el que detecta la interfaz): con sudo, `id -un` en el script diría root. */
+  me: string | null;
+  /** Solo los pm2 con estos daemons (los que lanzaron los puertos que se miran). */
+  daemons?: number[];
 }
 
 function needSudo(c: Pm2Candidate, error: string): Pm2User {
-  return { user: c.name, uid: c.uid, home: c.home, install: null, apps: [], saved: false, error };
+  return { user: c.name, uid: c.uid, home: c.home, pm2Home: c.pm2Home, daemon: c.daemon, install: null, apps: [], saved: false, error };
 }
 
 async function readUser(sessionId: string, c: Pm2Candidate, me: string | null, el: Elevation | null): Promise<Pm2User> {
@@ -37,13 +39,13 @@ async function readUser(sessionId: string, c: Pm2Candidate, me: string | null, e
   }
 }
 
-/** Quién usa pm2 y las apps de cada uno (cada usuario aparte: si uno falla, los demás siguen). */
+/** Quién usa pm2 (cada carpeta de pm2 aparte) y las apps de cada uno (cada usuario aparte: si uno falla, los demás siguen). */
 export async function readPm2(sessionId: string, o: Pm2ReadOpts): Promise<Pm2Read> {
   const d = await readElevated(sessionId, PM2_DISCOVER_SCRIPT, o.elevation, 20);
   const found = parseDiscovery(d.result.stdout);
-  const me = found.me;
+  const me = connectedUser(o.me, d.elevated, found.me);
   const el = d.elevated ? o.elevation : null;
-  const list = o.only ? found.users.filter((u) => o.only!.includes(u.name)) : found.users;
+  const list = o.daemons ? found.users.filter((u) => u.daemon !== null && o.daemons!.includes(u.daemon)) : found.users;
   const users = await Promise.all(list.map((c) => readUser(sessionId, c, me, el)));
   return { me, users, elevated: d.elevated };
 }

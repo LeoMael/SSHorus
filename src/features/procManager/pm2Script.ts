@@ -2,6 +2,7 @@
 // (ya como él) y los comandos de pm2 como su dueño. Nunca se arranca pm2 por leer: `pm2 jlist` solo se
 // pide si su daemon ya está en marcha (si no, se lee la lista guardada). Funciones puras.
 import { shQuote, shQuoteMinimal as q } from "../../lib/remote";
+import { pm2GuardScript, READ_LIST_JS, type Pm2Expect } from "./pm2Guard";
 import type { Pm2Target } from "./types";
 
 /** Mismas reglas que los usuarios de Contenedores (`validOwnerUser`). */
@@ -14,10 +15,7 @@ export const PATH_RE = /^\/[A-Za-z0-9._@+/-]{0,300}$/;
  * app (donde suele haber contraseñas) no sale del servidor. Funciona con Node viejo (sin `??`).
  */
 export const PROJECT_JS = [
-  'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{',
-  "const d=(x,y)=>x===undefined||x===null?y:x;let l;",
-  'try{l=JSON.parse(s)}catch(e){const t=s.split("\\n").reverse().find(x=>/^\\[(\\{|\\])/.test(x.trim()));',
-  'try{l=JSON.parse(t)}catch(e2){console.log("@@bad");return}}',
+  READ_LIST_JS('console.log("@@bad")'),
   "if(!Array.isArray(l))return;",
   "for(const a of l){const e=a.pm2_env||a,m=a.monit||{},v=e.env||{};",
   "console.log(JSON.stringify({id:d(a.pm_id,d(e.pm_id,null)),name:d(a.name,e.name),pid:d(a.pid,null),status:d(e.status,null),",
@@ -91,6 +89,8 @@ function pm2Command(t: Pm2Target, args: string[]): string {
 export interface Pm2Line {
   /** Lo que se ejecuta. */
   script: string;
+  /** Lo mismo sin la comprobación previa, para enseñarlo entero. */
+  exact: string;
   /** Para enseñarlo antes de confirmar («runuser -u ana -- pm2 stop 3»). */
   show: string;
   /** Hace falta root: es de otro usuario. */
@@ -99,14 +99,21 @@ export interface Pm2Line {
 
 /**
  * Comandos de pm2 como el dueño de las apps: los tuyos tal cual; los de otro usuario, entrando como él
- * (root también, siempre con sudo explícito: nunca se toca el pm2 de root sin él).
+ * (root también, siempre con sudo explícito: nunca se toca el pm2 de root sin él). Con `expect`, antes se
+ * comprueba en el servidor que esos números siguen siendo esas apps; si no, no se ejecuta nada.
  */
-export function pm2Lines(t: Pm2Target, cmds: string[][]): Pm2Line {
+export function pm2Lines(t: Pm2Target, cmds: string[][], expect: Pm2Expect[] = []): Pm2Line {
   const inner = cmds.map((a) => pm2Command(t, a)).join(" && ");
+  const guarded = expect.length ? `${pm2GuardScript(t, expect)}\n${inner}` : inner;
   const short = cmds.map((a) => `pm2 ${a.map(q).join(" ")}`).join(" && ");
-  if (t.self) return { script: inner, show: short, root: false };
-  if (t.user === "root") return { script: inner, show: `${short} (como root)`, root: true };
-  return { script: asUserScript(t.user, inner), show: `runuser -u ${q(t.user)} -- sh -c ${shQuote(short)}`, root: true };
+  if (t.self) return { script: guarded, exact: inner, show: short, root: false };
+  if (t.user === "root") return { script: guarded, exact: inner, show: `${short} (como root)`, root: true };
+  return {
+    script: asUserScript(t.user, guarded),
+    exact: asUserScript(t.user, inner),
+    show: `runuser -u ${q(t.user)} -- sh -c ${shQuote(short)}`,
+    root: true,
+  };
 }
 
 /** Las últimas líneas del registro de una app (no se queda siguiendo). */

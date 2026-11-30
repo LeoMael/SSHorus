@@ -19,7 +19,7 @@ export type PortOpener =
   | { kind: "service"; unit: string; userUnit: boolean; user: string | null }
   /**
    * Una app de pm2 (Node): si se termina, pm2 la vuelve a arrancar. `app`/`ids`: la app y todas sus
-   * copias (null/[] si no se pudo saber cuál); `candidates`: las apps en modo cluster que podrían ser;
+   * copias (null/[] si no se pudo asegurar cuál); `candidates`: las apps en modo cluster que podrían ser;
    * `target`: cómo ejecutar pm2 como su dueño (null = no se pudo leer, ver `readError`).
    */
   | {

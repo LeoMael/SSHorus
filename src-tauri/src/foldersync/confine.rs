@@ -165,29 +165,72 @@ impl<'a> Confine<'a> {
     }
 }
 
-/// Separa los archivos que se pueden subir de los que acabarían fuera (o no se pudieron
-/// comprobar). Devuelve los buenos y cuántos se quedaron sin subir.
-pub async fn writable(confine: &mut Confine<'_>, rels: Vec<String>) -> (Vec<String>, usize) {
-    let mut ok = Vec::with_capacity(rels.len());
-    let mut refused = 0;
-    for rel in rels {
-        match confine.can_write(&rel).await {
-            Ok(true) => ok.push(rel),
-            Ok(false) => refused += 1,
+/// Tras tantos fallos seguidos se deja el resto para la próxima vuelta (cada uno puede tardar lo que
+/// tarda el servidor en no responder).
+const MAX_FAILS: usize = 3;
+
+/// Resultado de comprobar una tanda.
+#[derive(Debug, Default)]
+pub struct Checked {
+    /// Se pueden subir.
+    pub ok: Vec<String>,
+    /// Acabarían fuera de la carpeta (enlace simbólico).
+    pub refused: Vec<String>,
+    /// No se pudo comprobar (red, servidor…): no se suben, pero tampoco se descartan.
+    pub failed: Vec<String>,
+    /// No se llegaron a mirar.
+    pub skipped: Vec<String>,
+    /// El último fallo.
+    pub error: Option<AppError>,
+    fails: usize,
+}
+
+impl Checked {
+    /// Demasiados fallos seguidos: no se pregunta más en esta vuelta.
+    fn give_up(&self) -> bool {
+        self.fails >= MAX_FAILS
+    }
+
+    fn add(&mut self, rel: String, inside: AppResult<bool>) {
+        match inside {
+            Ok(inside) => {
+                self.fails = 0;
+                if inside { &mut self.ok } else { &mut self.refused }.push(rel);
+            }
             Err(e) => {
                 log::warn!("sincronizar: no se pudo comprobar {rel}: {e}");
-                refused += 1;
+                self.fails += 1;
+                self.failed.push(rel);
+                self.error = Some(e);
             }
         }
     }
-    (ok, refused)
+}
+
+/// Separa los archivos que se pueden subir, los que acabarían fuera y los que no se pudieron comprobar.
+pub async fn writable(confine: &mut Confine<'_>, rels: Vec<String>) -> Checked {
+    let mut out = Checked::default();
+    for rel in rels {
+        if out.give_up() {
+            out.skipped.push(rel);
+        } else {
+            let inside = confine.can_write(&rel).await;
+            out.add(rel, inside);
+        }
+    }
+    out
 }
 
 /// Aviso para lo que no se subió o borró por quedar fuera de la carpeta.
 pub fn outside_warning(n: usize, action: &str) -> String {
     format!(
-        "No se {action} {n} archivo(s): en el servidor pasan por un enlace simbólico que sale de la carpeta (o no se pudo comprobar)."
+        "No se {action} {n} archivo(s): en el servidor pasan por un enlace simbólico que sale de la carpeta."
     )
+}
+
+/// Error de lo que no se pudo comprobar o borrar y se repetirá.
+pub fn retry_error(e: &AppError) -> String {
+    format!("El servidor no respondió bien: {e}. Lo pendiente se vuelve a intentar solo.")
 }
 
 #[cfg(test)]
@@ -217,5 +260,25 @@ mod tests {
         assert_eq!(Listing { missing: true, ..Listing::default() }.known("x/y"), Some(None));
         assert_eq!(parent_rel("a/b/c"), "a/b");
         assert_eq!(parent_rel("c"), "");
+    }
+
+    #[test]
+    fn a_failed_check_is_not_a_refusal() {
+        let lost = || Err(AppError::Sftp("se perdió el canal SFTP".into()));
+        let mut c = Checked::default();
+        for (rel, r) in [("bien", Ok(true)), ("enlace", Ok(false)), ("caida", lost()), ("otro", Ok(true))] {
+            c.add(rel.to_string(), r);
+        }
+        assert_eq!((c.ok.join(" "), c.refused.join(" "), c.failed.join(" ")), ("bien otro".into(), "enlace".into(), "caida".into()));
+        assert!(c.error.is_some() && !c.give_up());
+        assert!(!outside_warning(1, "subieron").contains("no se pudo comprobar"));
+        assert!(!retry_error(&AppError::Sftp("x".into())).contains("enlace"));
+
+        // Con la conexión caída no se espera por cada archivo.
+        for rel in ["a", "b", "c"] {
+            assert!(!c.give_up());
+            c.add(rel.to_string(), lost());
+        }
+        assert!(c.give_up());
     }
 }

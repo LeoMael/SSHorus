@@ -71,29 +71,50 @@ pub async fn list_tree(
     Ok((out, seen))
 }
 
-/// Borra en el servidor los archivos `rels` de `root` (lo que ya no está no es un error).
-/// Devuelve cuántos no se borraron por quedar fuera de la carpeta (un enlace por el camino).
-pub async fn delete_files(sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, rels: &[String]) -> AppResult<usize> {
+/// Resultado de borrar una tanda.
+#[derive(Debug, Default)]
+pub struct Deleted {
+    /// No se borraron por quedar fuera de la carpeta (un enlace por el camino).
+    pub outside: usize,
+    /// Los que faltan por el fallo (el primero es el que falló).
+    pub left: Vec<String>,
+    pub error: Option<AppError>,
+}
+
+/// Borra en el servidor los archivos `rels` de `root` (lo que ya no está no es un error). Se para en el
+/// primer fallo y dice lo que queda.
+pub async fn delete_files(sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, rels: &[String]) -> Deleted {
     let mut confine = Confine::new(sftp, ssh, root, None);
-    let mut outside = 0;
-    // De uno en uno: `delete` se para en el primero que ya no existe. Solo archivos y enlaces:
-    // una carpeta del servidor nunca se borra entera por un archivo que faltaba en el PC.
-    for rel in rels {
-        if !confine.can_delete(rel).await? {
-            outside += 1;
-            continue;
-        }
-        let path = remote_path(root, rel);
-        match sftp.stat(ssh, &path).await {
-            Ok(e) if e.kind == FileKind::Dir => continue,
-            Ok(_) => {}
-            Err(AppError::NotFound(_)) => continue,
-            Err(e) => return Err(e),
-        }
-        match sftp.delete(ssh, &[path]).await {
-            Ok(()) | Err(AppError::NotFound(_)) => {}
-            Err(e) => return Err(e),
+    let mut out = Deleted::default();
+    for (i, rel) in rels.iter().enumerate() {
+        match delete_one(&mut confine, sftp, ssh, root, rel).await {
+            Ok(true) => {}
+            Ok(false) => out.outside += 1,
+            Err(e) => {
+                out.left = rels[i..].to_vec();
+                out.error = Some(e);
+                break;
+            }
         }
     }
-    Ok(outside)
+    out
+}
+
+/// De uno en uno: `delete` se para en el primero que ya no existe. Solo archivos y enlaces: una carpeta
+/// del servidor nunca se borra entera por un archivo que faltaba en el PC. `false`: queda fuera.
+async fn delete_one(confine: &mut Confine<'_>, sftp: &SftpStore, ssh: &Arc<SshSession>, root: &str, rel: &str) -> AppResult<bool> {
+    if !confine.can_delete(rel).await? {
+        return Ok(false);
+    }
+    let path = remote_path(root, rel);
+    match sftp.stat(ssh, &path).await {
+        Ok(e) if e.kind == FileKind::Dir => return Ok(true),
+        Ok(_) => {}
+        Err(AppError::NotFound(_)) => return Ok(true),
+        Err(e) => return Err(e),
+    }
+    match sftp.delete(ssh, &[path]).await {
+        Ok(()) | Err(AppError::NotFound(_)) => Ok(true),
+        Err(e) => Err(e),
+    }
 }

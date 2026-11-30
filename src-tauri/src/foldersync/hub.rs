@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
-use super::confine::{outside_warning, writable, Confine, Listing};
+use super::confine::{outside_warning, retry_error, writable, Confine, Listing};
 use super::filter::IgnoreRules;
 use super::model::{SyncInfo, SyncPreview, SyncSpec, SyncState};
 use super::plan::{compare, remote_path};
@@ -129,7 +129,9 @@ impl Hub {
         }
         let wanted: Vec<String> = first.iter().map(|p| p.rel.clone()).collect();
         let mut confine = Confine::new(self.env.sftp(), &ssh, &spec.remote_dir, Some(&listing));
-        let (rels, outside) = writable(&mut confine, wanted).await;
+        let checked = writable(&mut confine, wanted).await;
+        let (rels, outside) = (checked.ok, checked.refused.len());
+        let retry = checked.failed.len() + checked.skipped.len();
         let root = PathBuf::from(&spec.local_dir);
         let sizes: HashMap<&str, u64> = first.iter().map(|p| (p.rel.as_str(), p.size)).collect();
         let items: Vec<UploadItem> = rels
@@ -147,8 +149,8 @@ impl Hub {
             id: uuid::Uuid::new_v4().to_string(),
             session_id: session_id.to_string(),
             spec: spec.clone(),
-            state: if items.is_empty() { SyncState::Idle } else { SyncState::Uploading },
-            pending: items.len() as u32,
+            state: if items.is_empty() && retry == 0 { SyncState::Idle } else { SyncState::Uploading },
+            pending: (items.len() + retry) as u32,
             files: snap.files.len() as u32,
             last_file: None,
             last_at: None,
@@ -171,7 +173,8 @@ impl Hub {
             rels.into_iter().zip(ids).collect()
         };
         self.emit();
-        let r = Runner::new(self.clone(), &info, root, rules, snap, inflight);
+        let mut r = Runner::new(self.clone(), &info, root, rules, snap, inflight);
+        r.retry(checked.failed, checked.skipped, checked.error.as_ref().map(retry_error));
         tokio::spawn(runner::run(r, token, paused));
         Ok(info)
     }

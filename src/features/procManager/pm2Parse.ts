@@ -1,13 +1,14 @@
 // Lectura de pm2: quién lo usa (daemons y carpetas ~/.pm2), las apps de un usuario (la proyección de
 // `pm2 jlist` o de dump.pm2) y sus puertos (`ss -tlnp`). Funciones puras.
 import { splitSections } from "../../lib/remote";
+import { appKey } from "./pm2Guard";
 import { PATH_RE, USER_RE } from "./pm2Script";
 import type { Pm2App, Pm2Install, Pm2Startup, Pm2Status, Pm2Target, Pm2User } from "./types";
 
 export interface Pm2Daemon {
   pid: number;
   user: string;
-  /** PM2_HOME que dice su línea de comandos («PM2 v5.4.3: God Daemon (/home/ana/.pm2)»). */
+  /** PM2_HOME que dice su línea de comandos («PM2 v5.4.3: God Daemon (/home/ana/.pm2)»); null = no lo dice (~/.pm2). */
   home: string | null;
 }
 
@@ -22,7 +23,7 @@ export interface Pm2Candidate {
 
 export interface Pm2Discovery {
   me: string | null;
-  /** Usuarios con pm2 (daemon en marcha o carpeta ~/.pm2). */
+  /** Usuarios con pm2 (daemon en marcha o carpeta ~/.pm2); uno con varios daemons sale una vez por carpeta. */
   users: Pm2Candidate[];
 }
 
@@ -36,17 +37,30 @@ export function parseDiscovery(stdout: string): Pm2Discovery {
     const [pid, user = "", ...rest] = line.split("|");
     const m = DAEMON_RE.exec(rest.join("|").trim());
     if (!/^\d+$/.test(pid) || !m || !USER_RE.test(user)) continue;
-    daemons.push({ pid: Number(pid), user, home: m[1] && PATH_RE.test(m[1]) ? m[1] : null });
+    // Una carpeta rara no se usa (ni se cambia por ~/.pm2: sería otro pm2).
+    if (m[1] !== undefined && !PATH_RE.test(m[1])) continue;
+    daemons.push({ pid: Number(pid), user, home: m[1] ?? null });
   }
   const users: Pm2Candidate[] = [];
   for (const line of s.get("users") ?? []) {
     const [name, uidS, home = "", dir] = line.split("|");
-    const d = daemons.find((x) => x.user === name);
-    if (!USER_RE.test(name) || !/^\d+$/.test(uidS) || !PATH_RE.test(home) || (dir !== "1" && !d)) continue;
+    if (!USER_RE.test(name) || !/^\d+$/.test(uidS) || !PATH_RE.test(home)) continue;
     if (users.some((u) => u.name === name)) continue;
-    users.push({ name, uid: Number(uidS), home, pm2Home: d?.home ?? `${home.replace(/\/$/, "")}/.pm2`, daemon: d?.pid ?? null });
+    const own = `${home.replace(/\/$/, "")}/.pm2`;
+    const homes = new Map<string, number | null>();
+    for (const d of daemons) if (d.user === name && !homes.has(d.home ?? own)) homes.set(d.home ?? own, d.pid);
+    if (!homes.size && dir === "1") homes.set(own, null);
+    for (const [pm2Home, daemon] of homes) users.push({ name, uid: Number(uidS), home, pm2Home, daemon });
   }
   return { me, users };
+}
+
+/**
+ * El usuario conectado. Con sudo, el `id -un` del script dice root (no es él), así que manda el que ya
+ * conoce la interfaz; si no se sabe, ninguno es «tuyo» y todo va con sudo.
+ */
+export function connectedUser(known: string | null, elevated: boolean, scriptUser: string | null): string | null {
+  return known ?? (elevated ? null : scriptUser);
 }
 
 const STATUS: Record<string, Pm2Status> = {
@@ -119,13 +133,13 @@ export function listenByPid(lines: string[]): Map<number, number[]> {
  */
 export function assignPorts(apps: Pm2App[], listen: Map<number, number[]>, daemon: number | null): void {
   const cluster = apps.filter((a) => a.mode === "cluster");
-  const clusterNames = new Set(cluster.map((a) => a.name));
+  const clusterApps = new Set(cluster.map(appKey));
   const daemonPorts = daemon ? (listen.get(daemon) ?? []) : [];
   for (const a of apps) {
     const own = a.pid ? (listen.get(a.pid) ?? []) : [];
     let viaDaemon: number[] = [];
     if (a.mode === "cluster" && a.status === "online") {
-      viaDaemon = clusterNames.size === 1 ? daemonPorts : daemonPorts.filter((p) => p === a.envPort);
+      viaDaemon = clusterApps.size === 1 ? daemonPorts : daemonPorts.filter((p) => p === a.envPort);
     }
     a.ports = [...new Set([...own, ...viaDaemon])].sort((x, y) => x - y);
   }
@@ -136,7 +150,7 @@ const STARTUP: Record<string, Pm2Startup> = { enabled: "enabled", disabled: "dis
 /** La salida de `pm2UserScript` para un usuario ya buscado. */
 export function parsePm2User(stdout: string, c: Pm2Candidate): Pm2User {
   const s = splitSections(stdout);
-  const base = { user: c.name, uid: c.uid, home: c.home };
+  const base = { user: c.name, uid: c.uid, home: c.home, pm2Home: c.pm2Home, daemon: c.daemon };
   if (!s.has("end")) return { ...base, install: null, apps: [], saved: false, error: "No se pudo leer pm2" };
   const kv = new Map<string, string>();
   for (const line of s.get("info") ?? []) {
@@ -175,9 +189,10 @@ export function pm2Target(u: Pm2User, me: string | null): Pm2Target | null {
   return { user: u.user, uid: u.uid, home: u.home, pm2Home: i.home, pm2: i.pm2, nodeDir: i.nodeDir, self: u.user === me };
 }
 
-/** Todas las copias de la app (en modo cluster hay una por instancia, con el mismo nombre). */
-export function appIds(apps: Pm2App[], name: string): number[] {
-  return apps.filter((a) => a.name === name && a.id !== null).map((a) => a.id!);
+/** Todas las copias de la app (en modo cluster hay una por instancia); otra con el mismo nombre no cuenta. */
+export function appIds(apps: Pm2App[], app: Pm2App): number[] {
+  const key = appKey(app);
+  return apps.filter((a) => appKey(a) === key && a.id !== null).map((a) => a.id!);
 }
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, "g");

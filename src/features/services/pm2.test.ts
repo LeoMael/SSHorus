@@ -41,4 +41,24 @@ eq(pm2ActionsFor(groupApps(carol.apps)[0], true), [], "lista guardada: sin accio
   eq(pm2SaveChange({ ...ana, install: null }, "ana"), null, "sin pm2 leído: sin cambio");
 }
 
+// Dos apps «api» del mismo usuario (prod y staging): cada una, solo con su número.
+{
+  const twin = (id: number, dir: string) => ({ ...ana.apps[2], id, name: "api", cwd: `/srv/${dir}`, script: `/srv/${dir}/server.js` });
+  const two = groupApps([twin(0, "prod"), twin(5, "staging")]);
+  eq(two.map((g) => g.ids), [[0], [5]], "mismo nombre, otra carpeta: dos apps");
+  const c = pm2AppChange(ana, "ana", two[1], "delete")!;
+  ok(c.change.steps[0].includes("pm2 delete 5 && "), "quitar staging no toca prod");
+  ok(!c.change.steps[0].includes("delete 0"), "ni su número");
+  ok(c.change.explain.includes("/srv/staging"), "se dice cuál es");
+}
+
+// Antes de actuar se comprueba en el servidor; lo que se enseña es el comando, sin la comprobación.
+{
+  const c = pm2AppChange(ana, "ana", api, "stop")!.change;
+  ok(c.steps[0].includes("SSHORUS_WANT=") && c.steps[0].includes('"name":"api-web"'), "con comprobación previa");
+  ok(!c.show![0].includes("SSHORUS_WANT") && c.show![0].endsWith("pm2 stop 3"), "se enseña el comando");
+  ok(!!c.note?.includes("misma app"), "y se dice que se comprueba");
+  ok(!pm2SaveChange(ana, "ana")!.change.steps[0].includes("SSHORUS_WANT"), "guardar la lista no va por número");
+}
+
 console.log(`${n} comprobaciones`);

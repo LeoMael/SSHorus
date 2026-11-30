@@ -67,6 +67,7 @@ export function Pm2UserBlock(p: {
       <header className="pm2-head">
         <strong>pm2 de {u.user}</strong>
         {u.user === me && <span className="adm-you">tú</span>}
+        {u.pm2Home !== `${u.home.replace(/\/$/, "")}/.pm2` && <span className="faint mono" title="Carpeta de este pm2 (PM2_HOME)">{u.pm2Home}</span>}
         {i && <span className={`adm-tag ${running ? "adm-tag-green" : "svc-tag-off"}`}>{running ? "En marcha" : "Parado"}</span>}
         {i?.startup === "enabled" && (
           <span className="adm-tag adm-tag-accent" title="Tiene «pm2 startup»: arranca con el servidor y vuelve a arrancar la lista guardada">
@@ -105,9 +106,10 @@ export function Pm2UserBlock(p: {
           </thead>
           <tbody>
             {groups.map((g) => (
-              <tr key={g.name}>
+              <tr key={g.key}>
                 <td title={g.script ?? ""}>
                   <span className="adm-name">{g.name}</span>
+                  {g.namespace && g.namespace !== "default" && <span className="faint"> · {g.namespace}</span>}
                   {g.instances > 1 && <span className="faint"> ×{g.instances}</span>}
                 </td>
                 <td>

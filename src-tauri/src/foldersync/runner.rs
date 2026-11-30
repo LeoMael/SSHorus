@@ -13,14 +13,14 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
-use super::confine::{outside_warning, writable, Confine};
+use super::confine::{outside_warning, retry_error, writable, Confine};
 use super::debounce::{Debouncer, QUIET_MS};
 use super::filter::IgnoreRules;
 use super::hub::Hub;
 use super::model::{SyncInfo, SyncSpec, SyncState};
 use super::plan::{deletes_allowed, remote_path, MAX_DELETES};
 use super::remote::delete_files;
-use super::snapshot::{diff, scan, Snapshot, MAX_FILES};
+use super::snapshot::{diff, scan, Changes, Snapshot, MAX_FILES};
 use crate::transfer::{Conflict, UploadItem, CLOSED_MSG};
 use crate::types::TransferStatus;
 
@@ -51,6 +51,8 @@ pub struct Runner {
     /// Archivo (ruta relativa) → trabajo de transferencia que lo está subiendo.
     inflight: HashMap<String, String>,
     error: Option<String>,
+    /// Último fallo del servidor al comprobar o borrar; se enseña mientras quede algo por repetir.
+    retry_error: Option<String>,
     scan_error: bool,
     warning: Option<String>,
     last: Option<(String, u64)>,
@@ -70,10 +72,20 @@ impl Runner {
             deb: Debouncer::default(),
             inflight: inflight.into_iter().collect(),
             error: None,
+            retry_error: None,
             scan_error: false,
             warning: info.warning.clone(),
             last: None,
             connected: true,
+        }
+    }
+
+    /// Archivos de la subida inicial que no se pudieron comprobar: se repiten.
+    pub fn retry(&mut self, failed: Vec<String>, skipped: Vec<String>, error: Option<String>) {
+        self.deb.retry_later(changed(failed), now_ms());
+        self.deb.put_back(changed(skipped));
+        if error.is_some() {
+            self.retry_error = error;
         }
     }
 
@@ -147,12 +159,20 @@ impl Runner {
         if rels.is_empty() {
             return;
         }
-        let Ok(ssh) = self.hub.env.session(&self.session_id).await else { return };
+        let Ok(ssh) = self.hub.env.session(&self.session_id).await else {
+            self.deb.put_back(changed(rels));
+            return;
+        };
         let mut confine = Confine::new(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, None);
-        let (rels, outside) = writable(&mut confine, rels).await;
-        if outside > 0 {
-            self.warning = Some(outside_warning(outside, "subieron"));
+        let c = writable(&mut confine, rels).await;
+        for rel in c.ok.iter().chain(&c.refused) {
+            self.deb.settle(rel);
         }
+        if !c.refused.is_empty() {
+            self.warning = Some(outside_warning(c.refused.len(), "subieron"));
+        }
+        self.retry(c.failed, c.skipped, c.error.as_ref().map(retry_error));
+        let rels = c.ok;
         let items: Vec<UploadItem> = rels
             .iter()
             .filter_map(|rel| {
@@ -181,26 +201,39 @@ impl Runner {
             ));
             return;
         }
-        let Ok(ssh) = self.hub.env.session(&self.session_id).await else { return };
-        match delete_files(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, rels).await {
-            Ok(0) => {}
-            Ok(outside) => self.warning = Some(outside_warning(outside, "borraron")),
-            Err(e) => self.error = Some(format!("No se pudo borrar en el servidor: {e}")),
+        let Ok(ssh) = self.hub.env.session(&self.session_id).await else {
+            self.deb.put_back(removed(rels.to_vec()));
+            return;
+        };
+        let mut d = delete_files(self.hub.env.sftp(), &ssh, &self.spec.remote_dir, rels).await;
+        for rel in &rels[..rels.len() - d.left.len()] {
+            self.deb.settle(rel);
+        }
+        if d.outside > 0 {
+            self.warning = Some(outside_warning(d.outside, "borraron"));
+        }
+        if let Some(e) = d.error {
+            let rest = d.left.split_off(1.min(d.left.len()));
+            self.deb.retry_later(removed(d.left), now_ms());
+            self.deb.put_back(removed(rest));
+            self.retry_error = Some(retry_error(&e));
         }
     }
 
     fn publish(&self) {
+        let held = self.deb.held();
         let pending = (self.deb.pending() + self.inflight.len()) as u32;
+        let error = self.error.clone().or_else(|| self.retry_error.clone().filter(|_| held > 0));
         let state = if !self.connected {
             SyncState::Waiting
-        } else if pending > 0 {
+        } else if pending as usize > held {
             SyncState::Uploading
-        } else if self.error.is_some() {
+        } else if error.is_some() {
             SyncState::Error
         } else {
             SyncState::Idle
         };
-        let (files, error, warning, last) = (self.snap.files.len() as u32, self.error.clone(), self.warning.clone(), self.last.clone());
+        let (files, warning, last) = (self.snap.files.len() as u32, self.warning.clone(), self.last.clone());
         self.hub.update(&self.id, move |i| {
             i.state = state;
             i.pending = pending;
@@ -213,6 +246,14 @@ impl Runner {
             }
         });
     }
+}
+
+fn changed(rels: Vec<String>) -> Changes {
+    Changes { changed: rels, ..Changes::default() }
+}
+
+fn removed(rels: Vec<String>) -> Changes {
+    Changes { removed: rels, ..Changes::default() }
 }
 
 /// Espera tras una vuelta: corta si hay cambios esperando; más larga si leer la carpeta tarda.
@@ -237,7 +278,7 @@ pub async fn run(mut r: Runner, token: CancellationToken, paused: Arc<AtomicBool
         }
         let started = Instant::now();
         r.tick().await;
-        wait = next_wait(r.deb.has_pending(), started.elapsed());
+        wait = next_wait(r.deb.has_due(now_ms()), started.elapsed());
     }
 }
 

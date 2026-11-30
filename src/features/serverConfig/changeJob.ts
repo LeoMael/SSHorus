@@ -32,7 +32,7 @@ export function startConfigChange(o: {
   const { change: c } = o;
   const action = `${o.area ?? "Configuración"}: ${c.title}`;
   const log = (ok: boolean, result: string) =>
-    useAdminHistory.getState().add(o.profileId, { server: o.serverName, action, command: c.steps.join("\n"), ok, result });
+    useAdminHistory.getState().add(o.profileId, { server: o.serverName, action, command: (c.show ?? c.steps).join("\n"), ok, result });
   const data: ConfigJobData = { changeId: c.id, ok: null, needSudo: false };
   return startJob({
     kind: o.kind ?? CONFIG_JOB,

@@ -5,7 +5,7 @@ import { parsePorts, PORTS_SCRIPT } from "../admin/ports";
 import { DISCOVER, JLIST, PORTS_PM2, USER_ANA, USER_CAROL } from "./fixtures";
 import { launcherLabel, launcherWhere, LAUNCHER_FIELDS, LAUNCHER_SH, parseLauncher, validAppName } from "./launcher";
 import { groupApps } from "./pm2Group";
-import { appIds, parseDiscovery, parsePm2User, pm2Target, stripAnsi, type Pm2Candidate } from "./pm2Parse";
+import { appIds, connectedUser, parseDiscovery, parsePm2User, pm2Target, stripAnsi, type Pm2Candidate } from "./pm2Parse";
 import { asUserScript, PM2_DISCOVER_SCRIPT, pm2Lines, pm2UserScript, PROJECT_JS, startupCommand } from "./pm2Script";
 import type { Pm2Target } from "./types";
 
@@ -57,6 +57,14 @@ const shOk = (script: string, what: string) => eq(spawnSync("sh", ["-n", "-c", s
   eq(r.status, 0, "LAUNCHER_SH se ejecuta");
   ok(/^\d+\|x\|\|system\|\d+\|[^|]*\|[01]\|/.test(r.stdout), `LAUNCHER_SH da sus campos (${r.stdout.trim()})`);
   shOk(PORTS_SCRIPT, "script de Puertos");
+  // Un antepasado que no es tmux/screen aunque su línea empiece parecido (o los nombre en un argumento).
+  const launcherOf = (argv0: string) => {
+    const inner = `p=$$; u=x; c=; s=system\n${LAUNCHER_SH.join("\n")}\nprintf '%s' "$l"`;
+    return spawnSync("bash", ["-c", `(exec -a "$0" sh -c "$1; :" /dev/null)`, argv0, inner], { encoding: "utf8" }).stdout as string;
+  };
+  ok(/^\d+ tmux /.test(launcherOf("tmux")), "tmux: sí");
+  ok(/^\d+ \/usr\/bin\/screen /.test(launcherOf("/usr/bin/screen")), "/usr/bin/screen: sí");
+  eq(["screenshot-api", "tmuxinator", "/opt/screenly"].map((a) => /^\d+ (screenshot-api|tmuxinator|\/opt\/screenly)/.test(launcherOf(a))), [false, false, false], "screenshot-api no es screen");
 }
 
 // ───────── Proyección de pm2 jlist (Node de verdad) ─────────
@@ -93,6 +101,17 @@ function cand(name: string, o: Partial<Pm2Candidate> = {}): Pm2Candidate {
   ], "con daemon o con ~/.pm2 (el grep no cuenta; PM2_HOME del daemon)");
 }
 
+{
+  const two = DISCOVER.replace("5120|root", "95000|ana|PM2 v5.4.3: God Daemon (/srv/pm2 raro)\n95001|ana|PM2 v5.4.3: God Daemon (/srv/ana-pm2)\n5120|root");
+  eq(parseDiscovery(two).users.filter((u) => u.name === "ana").map((u) => [u.pm2Home, u.daemon]), [["/home/ana/.pm2", 93938], ["/srv/ana-pm2", 95001]], "dos PM2_HOME: los dos (la carpeta rara no se cambia por ~/.pm2)");
+}
+
+eq(
+  [connectedUser("ana", true, "root"), connectedUser("ana", false, "ana"), connectedUser(null, false, "ana"), connectedUser(null, true, "root"), connectedUser("root", true, "root")],
+  ["ana", "ana", "ana", null, "root"],
+  "con sudo, root no es el usuario conectado (salvo que se conecte como root)",
+);
+
 // ───────── Apps de un usuario ─────────
 {
   const ana = parsePm2User(USER_ANA, cand("ana", { daemon: 93938 }));
@@ -100,13 +119,16 @@ function cand(name: string, o: Partial<Pm2Candidate> = {}): Pm2Candidate {
   eq(ana.install, { pm2: "/home/ana/.nvm/versions/node/v24.18.0/bin/pm2", nodeDir: "/home/ana/.nvm/versions/node/v24.18.0/bin", home: "/home/ana/.pm2", daemon: 93938, dump: true, startup: "missing" }, "instalación de ana");
   eq(ana.apps.map((a) => [a.id, a.ports]), [[1, [3918]], [2, [3918]], [3, [3917]], [4, []]], "puertos: el del daemon a la única app en cluster");
   eq(ana.apps[3].status, "errored", "app caída");
-  eq(appIds(ana.apps, "worker"), [1, 2], "todas las copias de la app");
+  eq(appIds(ana.apps, ana.apps[0]), [1, 2], "todas las copias de la app");
   const g = groupApps(ana.apps);
   eq(g.map((x) => [x.name, x.ids, x.instances, x.status, x.restarts]), [
     ["worker", [1, 2], 2, "online", 0],
     ["api-web", [3], 1, "online", 0],
     ["cron-job", [4], 1, "errored", 15],
-  ], "agrupadas por nombre");
+  ], "agrupadas por app");
+  const twins = [{ ...ana.apps[2], id: 0 }, { ...ana.apps[2], id: 5, cwd: "/srv/staging" }, { ...ana.apps[2], id: 6, namespace: "pruebas" }, { ...ana.apps[2], id: 7, script: "/srv/x.js" }];
+  eq(groupApps(twins).map((x) => x.ids), [[0], [5], [6], [7]], "mismo nombre con otra carpeta, namespace o script: apps distintas");
+  eq(twins.map((a) => appIds(twins, a)), [[0], [5], [6], [7]], "y cada una con sus números");
   eq(Math.round((g[0].memory ?? 0) / 1e6), 149, "memoria sumada de las copias");
 
   const carol = parsePm2User(USER_CAROL, cand("carol", { uid: 1002 }));

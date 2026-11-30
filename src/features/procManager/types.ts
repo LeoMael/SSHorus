@@ -49,6 +49,10 @@ export interface Pm2User {
   user: string;
   uid: number;
   home: string;
+  /** PM2_HOME: un usuario puede tener varios pm2 en marcha, uno por carpeta. */
+  pm2Home: string;
+  /** PID del «God Daemon» que se encontró al buscar (aunque luego no se pudiera leer). */
+  daemon: number | null;
   /** null = no se pudo leer (ver `error`). */
   install: Pm2Install | null;
   /** Las apps en marcha (o, con pm2 parado, las de la lista guardada: `saved`). */

@@ -25,7 +25,7 @@ export interface CloseContext {
   firewallError: string | null;
   guard: SshGuard;
   containers: FoundContainer[];
-  /** Apps de pm2 de los dueños de los puertos que lanza pm2. */
+  /** Los pm2 que lanzaron los puertos que se miran (por su daemon). */
   pm2: Pm2User[];
 }
 
@@ -40,14 +40,14 @@ export interface ReadOpts {
 
 export async function readCloseContext(sessionId: string, o: ReadOpts): Promise<CloseContext> {
   const notes: string[] = [];
-  const pm2Owners = [...new Set((o.ports?.ports ?? []).flatMap((p) => (p.launcher?.kind === "pm2" && p.user ? [p.user] : [])))];
+  const daemons = [...new Set((o.ports?.ports ?? []).flatMap((p) => (p.launcher?.kind === "pm2" ? [p.launcher.daemon] : [])))];
   const [fw, containers, pm2] = await Promise.all([
     readFirewall(sessionId, o.elevation, o.profilePort, o.ports).then(
       (r) => ({ r, error: r.sudoError }),
       (e) => ({ r: null, error: errorMessage(e) }),
     ),
     readAllContainers(sessionId, o.isRoot ? NONE : o.elevation, o.me, o.isRoot, notes).catch(() => []),
-    pm2Owners.length ? readPm2(sessionId, { elevation: o.elevation, only: pm2Owners }).then((r) => r.users, () => []) : [],
+    daemons.length ? readPm2(sessionId, { elevation: o.elevation, me: o.me, daemons }).then((r) => r.users, () => []) : [],
   ]);
   const guard = fw.r?.guard ?? sshGuard(null, o.profilePort, sshListenPorts(o.ports, o.profilePort));
   return { firewall: fw.r?.report ?? null, firewallError: fw.error, guard, containers, pm2 };

@@ -1,9 +1,14 @@
-// Apps de pm2 agrupadas por nombre (en modo cluster cada copia sale aparte en `pm2 jlist`, con el mismo
-// nombre): una fila por app, con la suma de CPU, memoria y reinicios. Funciones puras.
+// Apps de pm2 agrupadas por app (en modo cluster cada copia sale aparte en `pm2 jlist`, con el mismo nombre,
+// namespace, script y carpeta): una fila por app, con la suma de CPU, memoria y reinicios. El nombre solo no
+// basta: dos apps «api» con otra carpeta son apps distintas. Funciones puras.
+import { appKey } from "./pm2Guard";
 import type { Pm2App, Pm2Status } from "./types";
 
 export interface Pm2AppGroup {
+  /** `appKey` de la app. */
+  key: string;
   name: string;
+  namespace: string | null;
   /** Números de pm2 de todas sus copias (con ellos van los comandos). */
   ids: number[];
   instances: number;
@@ -27,11 +32,13 @@ const sum = (xs: (number | null)[]): number | null => (xs.some((x) => x !== null
 
 export function groupApps(apps: Pm2App[]): Pm2AppGroup[] {
   const by = new Map<string, Pm2App[]>();
-  for (const a of apps) by.set(a.name, [...(by.get(a.name) ?? []), a]);
-  return [...by.entries()].map(([name, list]) => {
+  for (const a of apps) by.set(appKey(a), [...(by.get(appKey(a)) ?? []), a]);
+  return [...by.entries()].map(([key, list]) => {
     const worst = ORDER.find((s) => list.some((a) => a.status === s)) ?? "other";
     return {
-      name,
+      key,
+      name: list[0].name,
+      namespace: list[0].namespace,
       ids: list.flatMap((a) => (a.id !== null ? [a.id] : [])),
       instances: list.length,
       status: worst,

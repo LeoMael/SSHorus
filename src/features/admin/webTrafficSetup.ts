@@ -147,6 +147,20 @@ interface StepCtx {
   args: string;
 }
 
+/**
+ * Espera hasta 120 s a que acabe otra tarea sobre la configuración web (descriptor 9). El flock de busybox
+ * (Alpine) no tiene `-w`: ahí se reintenta cada segundo. `busy`: qué hacer si sigue ocupado.
+ */
+export function webLockSteps(busy: string, secs = 120): string[] {
+  return [
+    "if command -v flock >/dev/null 2>&1; then",
+    `  exec 9>${WEB_LOCK} || ${busy}`,
+    `  if flock --help 2>&1 | grep -q -e --timeout; then flock -w ${secs} 9 || ${busy}`,
+    `  else i=0; until flock -n 9; do i=$((i+1)); [ $i -gt ${secs} ] && { ${busy}; }; sleep 1; done; fi`,
+    "fi",
+  ];
+}
+
 function stepScript(key: LogStepKey, { action, server, site, log, args }: StepCtx): string[] {
   const dir = shQuote(logDir(log));
   const q = shQuote(log);
@@ -155,7 +169,7 @@ function stepScript(key: LogStepKey, { action, server, site, log, args }: StepCt
     case "check":
       return [
         "command -v python3 >/dev/null 2>&1 || falla python",
-        `if command -v flock >/dev/null 2>&1; then exec 9>${WEB_LOCK} && flock -w 120 9 || falla busy; fi`,
+        ...webLockSteps("falla busy"),
         "b=$(mktemp -d) || falla tmp",
         "edited=; installed=; reloaded=",
         // Si algo falla o se cancela después de editar y antes de recargar bien, el archivo vuelve a

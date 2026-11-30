@@ -23,12 +23,15 @@ export const LAUNCHER_SH = [
   "  pp=$(awk '/^PPid:/{print $2}' /proc/$p/status 2>/dev/null); pc=$(cat /proc/$pp/comm 2>/dev/null | tr -d '|')",
   "  h=0; case $(awk '/^SigIgn:/{print substr($2,length($2))}' /proc/$p/status 2>/dev/null) in [13579bdfBDF]) h=1;; esac",
   "  case $(readlink /proc/$p/fd/1 2>/dev/null) in */nohup.out) h=1;; esac",
-  "  e=$(cat /proc/$p/environ 2>/dev/null | tr '\\0' '\\n' | grep -E '^(pm_id|name)='); n=",
+  // Los saltos de línea de una variable no cuentan como otra variable (y dejan un nombre no válido).
+  "  e=$(cat /proc/$p/environ 2>/dev/null | tr '\\n\\0' '\\001\\n' | grep -E '^(pm_id|name)='); n=",
   "  i=$(printf '%s\\n' \"$e\" | sed -n 's/^pm_id=//p' | head -n1); [ -n \"$i\" ] && n=$(printf '%s\\n' \"$e\" | sed -n 's/^name=//p' | head -n1 | tr -d '|')",
   "  a=$p; l=; k=0",
   '  while [ $k -lt 6 ] && [ "${a:-0}" -gt 1 ] 2>/dev/null; do',
-  "    x=$(cat /proc/$a/cmdline 2>/dev/null | tr '\\0' ' ' | cut -c1-200)",
-  "    case \"$x\" in 'PM2 v'*'God Daemon'*|SCREEN*|screen*|tmux*|*/tmux|*'/tmux '*|*'/screen '*) l=\"$a $x\"; break;; esac",
+  "    x=$(cat /proc/$a/cmdline 2>/dev/null | tr '\\0\\n' '  ' | cut -c1-200)",
+  '    case "$x" in "PM2 v"*"God Daemon"*) l="$a $x"; break;; esac',
+  // El nombre del programa, entero: «screenshot-api» o «vim /etc/tmux» no son screen ni tmux.
+  '    w=${x%% *}; w=${w##*/}; case "$w" in SCREEN|screen|tmux|tmux:) l="$a $x"; break;; esac',
   "    a=$(awk '/^PPid:/{print $2}' /proc/$a/status 2>/dev/null); k=$((k+1))",
   "  done",
 ];

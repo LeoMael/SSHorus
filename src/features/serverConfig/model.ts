@@ -18,6 +18,8 @@ export interface ConfigChange {
   explain: string;
   /** Pasos de shell ya citados (se ejecutan con `sh -e` como root). */
   steps: string[];
+  /** Lo que se enseña y se apunta, si los pasos llevan además comprobaciones previas largas (por defecto, los pasos). */
+  show?: string[];
   /** Puede cortar el acceso o un servicio: hay que escribir una palabra para confirmar. */
   danger: boolean;
   note: string | null;
