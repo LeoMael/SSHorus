@@ -188,3 +188,10 @@
   width: 22px;
   height: 22px;
 }
+
+.dg-lat-verdict {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}

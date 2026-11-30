@@ -50,6 +50,10 @@ export class TermGpu {
     this.enable();
   }
 
+  get active(): boolean {
+    return this.addon !== null;
+  }
+
   enable(): void {
     if (this.disposed || this.addon) return;
     if (!getTerminalGpu() || isWebglUnsupported() || this.losses > MAX_WEBGL_LOSSES) return;

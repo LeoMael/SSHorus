@@ -6,6 +6,8 @@
 
 mod batch;
 pub mod commands;
+#[cfg(all(test, unix))]
+mod latency_tests;
 mod open;
 pub mod shell;
 pub mod tmux;

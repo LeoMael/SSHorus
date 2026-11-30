@@ -90,9 +90,18 @@ export class TermView {
     });
   }
 
-  protected writeOutput(bytes: Uint8Array) {
-    if (performance.now() > this.repaintUntil) this.term.write(bytes);
-    else this.term.write(bytes, () => this.queueRepaint());
+  protected writeOutput(bytes: Uint8Array, onParsed?: () => void) {
+    if (performance.now() > this.repaintUntil) this.term.write(bytes, onParsed);
+    else
+      this.term.write(bytes, () => {
+        onParsed?.();
+        this.queueRepaint();
+      });
+  }
+
+  /** Dibujada por GPU (si no, con elementos de la página). */
+  protected usesWebgl(): boolean {
+    return this.gpu.active;
   }
 
   private queueRepaint() {

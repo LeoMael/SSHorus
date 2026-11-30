@@ -7,6 +7,7 @@ import { errorMessage } from "../../api/core";
 import { ensureExitListener, onTerminalExit } from "./exitEvents";
 import { DIM, RED, formatExitMessage, formatReconnectMessage } from "./termMessages";
 import { TermView } from "./termView";
+import { watchTermLatency, type TermLatency } from "./termLatency";
 import type {
   ConnState,
   SearchResults,
@@ -51,6 +52,9 @@ export class TermController extends TermView implements TermHandle {
   private inFlight = false;
 
   private unExit: (() => void) | null = null;
+  /** Medidor del retraso al escribir: null salvo mientras se mide (Diagnóstico). */
+  private latency: TermLatency | null = null;
+  private readonly unLatency: () => void;
 
   constructor(host: HTMLElement, opts: TermControllerOptions) {
     super(host, opts);
@@ -63,8 +67,16 @@ export class TermController extends TermView implements TermHandle {
     this.disabled = opts.disabled;
     this.connState = opts.connState;
 
-    this.term.onData((d) => this.handleInput(d));
+    this.term.onData((d) => {
+      if (this.isRunning() && this.connState === "connected") this.latency?.input(d);
+      this.handleInput(d);
+    });
     this.term.onResize(() => this.sendResize());
+    this.unLatency = watchTermLatency(
+      this.term,
+      () => ({ local: this.backend !== null, tmux: this.persistent, webgl: this.usesWebgl() }),
+      (l) => (this.latency = l),
+    );
 
     this.fitNow();
     void this.start();
@@ -79,6 +91,7 @@ export class TermController extends TermView implements TermHandle {
 
   private setStatus(s: TermStatus) {
     this.status = s;
+    this.latency?.reset();
     if (!this.disposed) this.onStatus(s);
   }
 
@@ -106,7 +119,7 @@ export class TermController extends TermView implements TermHandle {
     const onData = (bytes: Uint8Array) => {
       if (this.disposed || gen !== this.gen) return;
       if (preBytes) preBytes.push(bytes);
-      else this.writeOutput(bytes);
+      else this.writeOutput(bytes, this.latency?.output());
     };
     try {
       const opened: TermOpenResult = this.backend
@@ -239,7 +252,9 @@ export class TermController extends TermView implements TermHandle {
         const data = this.pending;
         this.pending = "";
         try {
+          const sent = this.latency?.sendStart();
           await this.api.write(id, data);
+          this.latency?.sendEnd(sent);
         } catch {
           /* la shell terminó: el evento de salida lo indicará */
         }
@@ -284,6 +299,7 @@ export class TermController extends TermView implements TermHandle {
   override dispose() {
     if (this.disposed) return;
     this.gen++;
+    this.unLatency();
     this.cancelExitMessage();
     this.unExit?.();
     if (this.termId) this.api.close(this.termId).catch(() => {});

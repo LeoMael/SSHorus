@@ -7,6 +7,7 @@ import { clipboard } from "../../lib/clipboard";
 import { toast } from "../../stores/toasts";
 import { appDiagnostics, bootTimes, commandStats, fmtMs, rendererInfo, type AppDiagnostics } from "./diagnostics";
 import { resetFpsStats, setFpsEnabled, useFps } from "./fps";
+import { LatencySection } from "./LatencySection";
 import { buildReport } from "./report";
 import "./Diagnostics.css";
 
@@ -103,6 +104,8 @@ export function DiagnosticsPanel() {
       </section>
 
       <FpsSection />
+
+      <LatencySection />
 
       <section className="dg-section">
         <div className="dg-section-head">

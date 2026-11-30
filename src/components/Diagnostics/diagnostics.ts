@@ -1,5 +1,6 @@
 // Datos del panel de diagnóstico: sistema (motor), renderizador, arranque y tiempos de comandos.
 import { call, getCallTimings, type CallTiming } from "../../api/core";
+import { percentile } from "../../features/terminal/latency/stats";
 import { BOOT_MARKS, bootTime } from "./bootMarks";
 
 export interface AppDiagnostics {
@@ -93,12 +94,6 @@ export interface CommandStats {
   max: number;
   /** Duración de la última llamada. */
   last: number;
-}
-
-function percentile(sorted: number[], p: number): number {
-  if (!sorted.length) return 0;
-  const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[i];
 }
 
 /** Estadísticas por comando de las últimas llamadas (más lentas primero, por p95). */
