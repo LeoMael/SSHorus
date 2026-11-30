@@ -6,6 +6,8 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.0.0-beta.8] - 2026-11-30
+
 ### Añadido
 - **Apps de pm2 y gestores de procesos:** SSHorus entiende las apps que corren sin contenedor bajo **pm2** (Node)
   y las lanzadas en **screen**, **tmux** o con **nohup**. En Puertos y en el mapa el programa dice «pm2: <app>»
@@ -13,22 +15,40 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
   arrancar): ofrece **Parar la app en pm2** o **Quitar la app de pm2** (con `pm2 save`, para que no vuelva al
   reiniciar), como su dueño. **Administración → Servicios → Apps de pm2**: las apps de cada usuario con su estado,
   reinicios, CPU, memoria, puerto y carpeta; arrancar, parar, reiniciar, quitar, ver su registro y guardar la
-  lista, y aviso (con el comando de `pm2 startup` para copiarlo) si pm2 no arranca con el servidor.
+  lista, y aviso (con el comando de `pm2 startup` para copiarlo) si pm2 no arranca con el servidor. Justo antes de
+  actuar se comprueba en el servidor que siga siendo la misma app; si cambió, no se toca nada y se pide volver a leer.
+- **Emparejar con permisos pedidos:** el asistente puede pedir lo que necesita (`sshorus-mcp pair --access
+  web-prod=full --access '*=read'`) y **Conectar un asistente** llega con eso puesto: marca lo pedido, resalta los
+  **Completo**, dice qué cambia si ya estaba conectado y qué pidió que no está en SSHorus. Lo no pedido queda sin
+  acceso y puedes cambiarlo todo antes de aceptar. Pedir nunca activa «Aceptar automáticamente»; si ya está activo en
+  un servidor donde das **Completo**, el diálogo te avisa. El registro anota lo pedido junto a lo concedido.
+- **Servidor intermedio (bastión, `ProxyJump`):** en el editor del servidor, **Pasar por** elige otro servidor
+  guardado por el que se llega a este; se encadenan (hasta 5) y no deja hacer círculos. En cada salto se entra con sus
+  propios datos y se comprueba su huella; los diálogos y errores dicen de qué servidor son. Lo usan todas las
+  conexiones (probar, reconectar, reinicios, túneles, Panel de VPS, auditorías, la IA…): nunca se conecta directo si el
+  servidor tiene intermedio. Se ve **vía X** junto al host, al borrar un intermedio se avisa de quién pasa por él, y el
+  mismo host por caminos distintos cuenta como máquinas distintas. **Importar de ~/.ssh/config** lee `ProxyJump` (y
+  avisa si no lo puede resolver) y **Exportar** lo escribe.
+- **Diagnóstico → Retraso al escribir:** mide, tecla a tecla, cuánto tarda en verse lo que se escribe en una terminal
+  (SSH o de este equipo) y en qué parte se va el tiempo: teclado, envío, respuesta, procesado y dibujado, con el ritmo
+  de fotogramas y un informe para copiar. Apagada por defecto; nunca guarda lo que se escribe ni el nombre del servidor.
 
 ### Cambiado
 - **Barra lateral:** una máquina con nombre propio («Renombrar máquina…») sigue mostrando su host al lado, más tenue.
 
 ### Arreglado
+- **Emparejar Claude Code:** `sshorus-mcp pair` se registra bien en Claude Code (`-e` se quedaba también con el nombre
+  del servidor y la orden fallaba).
 - **Sincronizar carpeta:** si dentro de la carpeta del servidor había un enlace simbólico a otro sitio, las
   subidas (y los borrados con **Borrar también en el servidor**) pasaban por él y acababan fuera de la carpeta
   elegida. Ahora nunca se escribe ni se borra fuera: lo que pasaría por un enlace que sale de la carpeta no se
-  sube ni se borra, y se avisa. Pulsar **Unir** dos veces muy seguidas ya no crea dos sincronizaciones.
+  sube ni se borra, y se avisa. Si lo que falla es la red o el servidor, el cambio no se pierde: se repite solo. Pulsar **Unir** dos veces muy seguidas ya no crea dos sincronizaciones.
 - **Cortafuegos:** la vuelta atrás de un cambio «a prueba» corre en su propia unidad de systemd, así no muere al
   cortarse la sesión SSH en servidores con `KillUserProcesses=yes`. La protección para no quedarte fuera mira
   también las reglas guardadas de firewalld (las que quedan al recargar o reiniciar) y, si no sabe qué zona usa
   tu conexión, ya no da por hecho que entras.
 - **Sitios web:** dos cambios del registro de visitas a la vez sobre el mismo archivo (por ejemplo, dos sitios de
-  un Caddyfile) ya no se pisan: el segundo espera a que acabe el primero.
+  un Caddyfile) ya no se pisan: el segundo espera a que acabe el primero (también en Alpine).
 - **Desplegar con la IA:** una orden de arranque o una variable que acabe en «\» se rechaza (systemd la uniría con
   la línea siguiente), y `container_port` sin `port` (o en un programa) da un error claro en vez de ignorarse.
 - **Claude Code en el VPS:** si el script falla tras recibir la llave, ya no queda un archivo temporal con ella;
@@ -50,6 +70,9 @@ siguen [Versionado Semántico](https://semver.org/lang/es/).
   vez de decir «La contraseña de sudo no es correcta».
 - **Escáner:** el kernel con el que arrancará el servidor solo se mira con root (sin root, `grubby` podía dar otro).
 - **Arrastre directo (Windows):** una lectura que falla ya no puede verse en Transferencias sin su mensaje.
+- **Aceptar automáticamente:** al volver a emparejar un asistente sin un servidor, se apaga ahí si ya nadie puede
+  usarlo, y dar **Completo** después (en **Cambiar permisos** o a la conexión con token) ya no reactiva uno guardado.
+  El aviso de **Conectar un asistente** desaparece si lo apagas con el diálogo abierto.
 - **Asistente de IA (OAuth):** el documento de un cliente solo se descarga de direcciones públicas de Internet,
   nunca de la red local ni de este equipo.
 
@@ -925,6 +948,7 @@ Primera versión pública de TerView, cliente SSH/SFTP de escritorio.
 - Instalador `.rpm` para Linux.
 - Documentación con diagramas en `docs/`.
 
+[1.0.0-beta.8]: https://github.com/LeoMael/SSHorus/releases/tag/v1.0.0-beta.8
 [1.0.0-beta.7]: https://github.com/LeoMael/SSHorus/releases/tag/v1.0.0-beta.7
 [1.0.0-beta.6]: https://github.com/LeoMael/SSHorus/releases/tag/v1.0.0-beta.6
 [1.0.0-beta.5]: https://github.com/LeoMael/SSHorus/releases/tag/v1.0.0-beta.5

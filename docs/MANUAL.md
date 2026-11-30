@@ -88,7 +88,36 @@ Este manual también está dentro de SSHorus: pulsa el botón **?** de la barra 
 - **Probar conexión**: pruébala cuando quieras sin guardar. Si falla, verás el motivo (no se encuentra el host, puerto cerrado, contraseña o llave rechazada, huella cambiada) y puedes pulsar **Guardar de todos modos** (por ejemplo, si el servidor está apagado ahora). Al editar solo se prueba si cambias host, puerto, usuario o autenticación.
 - **Servidor repetido**: si ya tienes uno con el mismo host, puerto y usuario, verás «Ya tienes este servidor guardado como «X»» con **Abrir** para ir a ese.
 - **Terminales persistentes (tmux)**: **Automático**, **Siempre** o **Nunca**. Lo normal es dejar «Como en Ajustes».
+- **Pasar por** (servidor intermedio o bastión): ver el apartado siguiente.
 - Para entrar rápido sin guardar nada, escribe `usuario@host:puerto` en **Conexión rápida** y pulsa `Enter`.
+
+### Pasar por otro servidor (bastión)
+
+**Para qué sirve:** llegar a un servidor interno al que no se entra desde tu PC, pasando por otro que sí (lo mismo
+que `ProxyJump` de ssh).
+
+**Cómo se usa:**
+
+1. Guarda primero el servidor intermedio, como cualquier otro, y conéctate una vez para comprobarlo.
+2. Crea el servidor interno. En **Host** pon la dirección que ve el **intermedio** (por ejemplo `10.0.0.5`).
+3. En **Pasar por** elige el intermedio. Si ese también pasa por otro, se encadenan solos (hasta 5).
+4. Guarda y conéctate. La barra lateral muestra **vía X** junto al host.
+
+**Notas:**
+
+- En cada servidor se entra con **sus** datos: su contraseña o llave guardada, el agente o su código 2FA. Si falta algo,
+  la ventana dice de qué servidor es («Servidor intermedio para llegar a «X»»). Los errores también dicen en cuál falló.
+- La huella de cada uno se comprueba por separado. Si dos servidores distintos tienen la misma dirección por caminos
+  diferentes (dos redes con un `10.0.0.5`), solo se guarda una huella por dirección: verás el aviso de huella cambiada
+  al pasar de uno a otro, con una nota que lo explica. No se acepta nada sin preguntarte.
+- Terminal, archivos, túneles, Panel de VPS, auditorías, «Ejecutar en varios servidores», la IA y la reconexión pasan
+  siempre por el intermedio. Nunca se conecta directo por su cuenta.
+- Cada conexión abre la suya con el intermedio y la cierra al terminar. Si cae el intermedio, la conexión se da por
+  caída y, si está activada, la reconexión rehace el camino entero.
+- Si el intermedio pide 2FA, el código se usa en cada intento: la primera vez (al confirmar huellas o escribir otra
+  contraseña) puede pedírtelo más de una vez, y la reconexión automática se para y te lo dice.
+- El intermedio tiene que permitir túneles (`AllowTcpForwarding`).
+- Si borras un servidor por el que pasan otros, te dice cuáles. Esos no conectarán hasta que elijas otro en **Pasar por**.
 
 ## Proyectos y favoritos
 
@@ -115,12 +144,18 @@ Este manual también está dentro de SSHorus: pulsa el botón **?** de la barra 
 
 **Notas:**
 
+- Se lee `ProxyJump` (uno o una lista): si el salto es un servidor guardado o está en el mismo archivo, se importa con
+  su **Pasar por** (y se importa también el salto si hace falta). Si no se sabe cuál es, la fila sale con **ProxyJump sin
+  resolver** y sin marcar, porque importado así conectaría directo. `ProxyCommand` no se lee.
+- «Ya en SSHorus» es el mismo host, puerto y usuario **por el mismo camino**. Si tienes uno igual que entra directo y en el
+  archivo pasa por otro, sale **Guardado como directo** y sin marcar: si es el mismo, edítalo y pon **Pasar por**.
+- Al exportar se escribe `ProxyJump`. Un servidor cuyo intermedio se borró no se exporta.
 - En Windows el archivo es `%USERPROFILE%\.ssh\config`.
 - En **Ajustes → Servidores** puedes activar **Mantener ~/.ssh/config sincronizado**. Así tus servidores también funcionan con `ssh`, VS Code o Claude Code.
 
 **Varias cuentas del mismo servidor:**
 
-- Si guardas varios usuarios del mismo servidor (mismo host y puerto), la barra lateral los junta bajo una fila con
+- Si guardas varios usuarios del mismo servidor (mismo host, puerto y **Pasar por**), la barra lateral los junta bajo una fila con
   el host y cuántas cuentas hay. Pulsa la fila (o `→` / `←`) para desplegarla o plegarla; se recuerda.
 - La cuenta con **sudo** sale primero y lleva una **S** (también si entras como root). SSHorus lo sabe al
   conectarte y lo recuerda para la próxima vez. Si nunca te conectaste, se fía de la **Contraseña de sudo** del
@@ -865,10 +900,27 @@ puerto de SSH no se cambia desde aquí.
    exacta está en **Asistentes conectados → Conectar un asistente** (con la ruta completa si hace falta).
 3. SSHorus muestra **Conectar un asistente** con lo que pide conectarse (programa, PID y carpeta). Elige para cada
    servidor **Sin acceso**, **Solo lectura** (por defecto) o **Completo** y pulsa **Aceptar**. Si no respondes en
-   2 minutos, se rechaza solo.
+   2 minutos, se rechaza solo. Si la IA pidió permisos concretos, llegan ya puestos (ver abajo).
 4. La IA termina sola: guarda su llave en el llavero del sistema (nunca la ves ni la copias) y se apunta en su
    configuración. En Claude Code, reconecta con `/mcp` o abre una conversación nueva.
 5. Cuando quiera cambiar algo, SSHorus te pregunta: **Permitir una vez**, **Permitir siempre…** o **Denegar**.
+
+**Que el aviso llegue con los permisos ya puestos:** dile a tu IA qué necesita y que lo pida al emparejar. Por ejemplo:
+«conéctate a SSHorus con acceso completo a web-prod y solo lectura en los demás». Ejecutará:
+
+```bash
+sshorus-mcp pair --access web-prod=full --access '*=read'
+```
+
+- Es `--access <servidor>=<none|read|full>` y se puede repetir. El servidor va por su nombre o su id, sin distinguir
+  mayúsculas; `'*=read'` (entre comillas) vale para los que no se nombran. «Solo lo marcado» no se puede pedir.
+- El aviso marca lo **Pedido por el asistente** (los **Completo**, resaltados) y deja **Sin acceso** lo demás. Si ese
+  asistente ya estaba conectado, dice qué cambia en cada servidor. Puedes cambiarlo todo: vale lo que haya al pulsar
+  **Aceptar**.
+- Si pide un servidor que no existe, o hay varios con ese nombre, no se aplica a ninguno y el aviso lo dice. La IA no
+  se entera de qué servidores tienes hasta que aceptas.
+- Pedir permisos nunca activa «Aceptar automáticamente». Si tú ya lo tienes activo en un servidor y le das
+  **Completo** ahí, el aviso te lo dice: en ese servidor haría cambios sin preguntarte.
 
 **Por HTTP directo, sin puente ni token (Claude Code):**
 
@@ -1034,6 +1086,11 @@ para Podman sin root instala antes `dbus-user-session` y `uidmap`. nginx no saca
 - **Explorador**: **Mostrar archivos ocultos** y **Confirmar antes de borrar**.
 - **Atajos de teclado**: cambia cualquier atajo de la app (ver [Atajos de teclado](#atajos-de-teclado)).
 - **Avanzado → Diagnóstico**: **Copiar informe**, útil para reportar un problema.
+- **Avanzado → Diagnóstico → Retraso al escribir**: si la terminal va con retraso, pulsa **Medir**, cierra los Ajustes
+  y escribe un minuto esperando a ver cada letra antes de la siguiente. Vuelve: la frase dice qué pesa más. Repítelo en
+  una terminal de «Este equipo» (sin red) y con la aceleración por GPU apagada para comparar; cada caso sale en su
+  tabla. **Copiar informe** solo lleva tiempos y datos del sistema. «Hasta 2 fotogramas después» es aproximado y no
+  incluye el compositor. Con programas que escriben sin parar casi todo se descarta.
 - **Restablecer** vuelve a los valores de fábrica.
 
 ## Atajos de teclado

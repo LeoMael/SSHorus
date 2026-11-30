@@ -345,7 +345,7 @@ Módulos:
 | `error.rs`, `types/` | Errores traducidos a mensajes claros y tipos compartidos con la interfaz (por temas: `profiles`, `settings`, `session`, `files`, `snippets`; se usan como `crate::types::X`) |
 | `platform.rs` | Ajustes de WebKitGTK antes de crear la ventana (problemas con NVIDIA) |
 | `pinch.rs` | Plugin propio: el pellizco del touchpad no agranda la app; se reenvía a la interfaz como evento `pinch-zoom` (lo usa el mapa de infraestructura) |
-| `ssh/` | Conectar y autenticar (`connect/`), huellas (`known_hosts.rs`, `known_hosts_match.rs`, `handler.rs`), reconexión (`reconnect.rs`, `reboot_wait.rs`), abrir y cerrar sesiones (`open.rs`, `lifecycle.rs`, `keyring.rs`), «Probar conexión» (`conn_test.rs`) y comandos (`commands.rs`) |
+| `ssh/` | Conectar y autenticar (`connect/`; servidores intermedios: `jump.rs`, `legs.rs`, `connect/{chain,transit}.rs`), huellas (`known_hosts.rs`, `known_hosts_match.rs`, `handler.rs`), reconexión (`reconnect.rs`, `reboot_wait.rs`), abrir y cerrar sesiones (`open.rs`, `lifecycle.rs`, `keyring.rs`), «Probar conexión» (`conn_test.rs`) y comandos (`commands.rs`) |
 | `terminal/` | Shell con PTY sobre un canal SSH (`shell.rs`, `open.rs`) y sesiones persistentes (`tmux.rs`) |
 | `localterm/` | Terminal local (PTY del PC, `pty.rs`, `open.rs`), lanzamiento de asistentes de IA (Claude Code, Codex, agy, OpenCode) con contexto y llevar la cuenta de Claude Code a un servidor (`claude_vps/`: leer y comprobar la sesión o la llave, `creds.rs`; scripts fijos que la reciben, `scripts.rs`) |
 | `sftp/` | Explorador y editor: canales (`mod.rs`), listar, crear, renombrar y permisos (`ops.rs`), borrar (`remove.rs`) y guardar de forma atómica (`save.rs`) |
@@ -355,7 +355,7 @@ Módulos:
 | `tunnels/` | Túneles local, remoto y SOCKS (`manager.rs`, `forward.rs`, `watcher.rs`, `socks.rs`, `remote.rs`, `store.rs`) |
 | `dragout/` | Arrastre nativo al escritorio (Linux, Windows, macOS); `direct/`: arrastre directo con archivos virtuales (Windows, experimental) |
 | `github/` | Token y cuenta (`token.rs`, `account.rs`, `device.rs`), API REST (`api.rs`, `api_gists.rs`, `http.rs`), recetas (`config.rs`), copia cifrada en un gist (`sync.rs`, `crypto.rs`), compartir comandos (`share.rs`, `collections.rs`) y comandos (`commands.rs`) |
-| `storage/` | Perfiles y ajustes (`mod.rs`), comandos (`commands/`), llavero (`secrets/`: API, `system_keyring.rs`, `vault_move.rs`), credenciales de bases de datos (`db_secret.rs`), bóveda con PIN (`vault.rs`, `cipher.rs`, `lock.rs`), `~/.ssh/config` (`ssh_config/`) |
+| `storage/` | Perfiles y ajustes (`mod.rs`), comandos (`commands/`), llavero (`secrets/`: API, `system_keyring.rs`, `vault_move.rs`), credenciales de bases de datos (`db_secret.rs`), bóveda con PIN (`vault.rs`, `cipher.rs`, `lock.rs`), `~/.ssh/config` (`ssh_config/`; `ProxyJump` en `proxy_jump.rs`) |
 | `mcp/` | Servidor MCP local (`mod.rs`, `commands.rs`, `http.rs`, `gate.rs`, `server.rs`, `core/`, `caller.rs`, `policy.rs`, `grants.rs`, `protect.rs`, `rules.rs`, `audit.rs`), desplegar con la IA (`deploy/`), emparejar asistentes con «Aceptar / Rechazar» y permisos por asistente (`pairing/`), lo mismo por HTTP directo con la autorización estándar de MCP (`oauth/`), puente `sshorus-mcp` y su `pair` (`bridge/`, compartido con el binario) y su copia en ruta fija (`install.rs`) |
 | `vulnscan/`, `audit/`, `ai/` | Escáner de vulnerabilidades (scripts por fase `scripts/`, qué toca tras cada fase `plan.rs`, análisis y guardado `run.rs`, `analyze.rs`, `analyze_merge.rs`, `analyze_sources.rs`, `analyze_report.rs`, `osv.rs`, `osv_model.rs`, `parse/`, `cache.rs`, tipos `model/`), historial de auditorías (`audit/`) e IA opcional (`ai/`: `http.rs`, `token.rs`, `chat.rs`) |
 | `server_history/` | Historial por servidor: lo que la app hace y no guarda otro registro (Biblioteca, varios servidores, tareas, terminal opcional), `<config>/sshorus/history/<id>.jsonl` con rotación (`store.rs`), tapado de contraseñas y llaves antes de guardar (`redact.rs`) y comandos (`commands.rs`). Sin herramienta MCP |
@@ -391,6 +391,25 @@ Librerías clave de la interfaz: `react`, `@xterm/xterm` (con WebGL), `@monaco-e
   `connect_full` (huella incluida), desconecta enseguida y no crea sesión. Tiempo límite 10 s;
   `ssh_cancel_test` la corta. Si falta la contraseña o la frase, solo prueba red y huella (`skipped`).
   Las sugerencias de host y el aviso de servidor repetido salen de `features/profiles/serverMatches.ts`.
+- **Servidor intermedio** («Pasar por», `ServerProfile.jumpId`; en la interfaz `lib/jumps.ts`): `ssh/jump.rs` (lógica
+  pura) resuelve la cadena, detecta círculos, intermedios borrados y más de 5 saltos, y `check_chain` impide conectar
+  si los saltos preparados no son los del perfil (así ningún camino puede ir directo). `ssh/legs.rs` elige el secreto de
+  cada salto (el escrito para él o el suyo guardado; nunca se comparten) y `ssh/connect/chain.rs` entra en cada uno:
+  huella contra `known_hosts` con su host y puerto, autenticación, y `direct-tcpip` hacia el siguiente, cuyo nombre
+  resuelve el intermedio. `ssh/connect/transit.rs` hace de cable (`client::connect_stream` sobre el canal).
+  - Cada intermedio es una **conexión propia** de la sesión: la tarea del cable es su dueña y la cierra cuando termina la
+    de dentro. Mientras se negocia hay un `Breaker` que la corta si el intento falla, vence o se suelta (a mitad del
+    intercambio de llaves russh no lo nota solo). No se reutilizan sesiones abiertas: cerrar una pestaña o bloquear un límite (`MaxSessions`) no puede tirar
+    otra, y cada una usa las credenciales y la huella comprobadas para ella. Cuesta una conexión más.
+  - «Probar conexión» recorre la cadena una sola vez (`probe_chain`: un código 2FA de un intermedio no vale dos veces) y
+    con «Recordar» guarda lo escrito para los intermedios en los que se entró (`legs::remember_entered`).
+  - Al importar `~/.ssh/config`, un guardado solo hace de salto si coincide también el camino (`proxy_jump.rs`).
+  - Los errores van en `AppError::AtHop` (`hop` en la interfaz: qué servidor y si es el destino); `kind` sigue siendo el
+    del error de verdad. La interfaz repite con el dato del salto que falta (`features/connect/hops.ts`, `hopSecrets.ts`).
+  - Máquina y camino (`route_key`: «host:puerto<host:puerto del intermedio…»): agrupa cuentas (barra lateral, Panel de
+    VPS), reinicios y rutas de los túneles `-R`. `known_hosts` sigue yendo por host y puerto, como en OpenSSH: dos
+    máquinas con la misma dirección por caminos distintos chocan y se avisa (huella cambiada), nunca se acepta sola.
+  - Al borrar un intermedio, los que pasan por él conservan su `jumpId` y dan un error claro (vaciarlo los haría directos).
 - El motor arranca el vigilante (`ssh/reconnect.rs`): señal de vida cada 10 s, caída tras 3 sin
   respuesta y reconexión automática en la misma pestaña (5 intentos por defecto).
 - Después, en segundo plano: la terminal abre su canal PTY, el explorador su canal SFTP al primer
@@ -801,8 +820,8 @@ PowerShell en Windows) para saber qué asistente es (`bridge/clients.rs`, una ta
 (solo 127.0.0.1, sin `Origin`, nada si está bloqueada; una petición esperando por asistente y 3 por minuto) abre el
 diálogo `mcp://pair-request` encima de Ajustes y espera hasta 2 min. Si aceptas, crea un token `tvc_<kid>_<secreto>`
 solo para ese asistente y guarda su huella Argon2id con sus permisos en `mcp-clients.json`; el puente lo guarda en el
-llavero (`sshorus` / `mcp-client:<id>`) y se registra en el asistente sin token (`claude mcp add -s user -e
-SSHORUS_MCP_CLIENT=claude sshorus -- ~/.local/bin/sshorus-mcp`). En cada petición `http.rs` identifica el token y deja
+llavero (`sshorus` / `mcp-client:<id>`) y se registra en el asistente sin token (`claude mcp add -s user sshorus -e
+SSHORUS_MCP_CLIENT=claude -- ~/.local/bin/sshorus-mcp`). En cada petición `http.rs` identifica el token y deja
 un `Caller` en ella: con un asistente emparejado valen **solo sus permisos por servidor**; con el token general, los de
 `mcp.json`. Al arrancar, `install.rs` copia el puente a `~/.local/bin` (o `%LOCALAPPDATA%\SSHorus\bin`).
 El diálogo, su espera, el límite y el registro son una sola pieza (`pairing/consent.rs`) que usan los dos caminos;
@@ -810,6 +829,14 @@ quien pide conectarse se describe igual en ambos (`pairing/applicant.rs`: id, no
 que ve el diálogo). Un `kid` nunca se repite (ni con revocados). Si un asistente tiene Completo en un servidor,
 «Aceptar automáticamente» se puede activar ahí (`McpCore::auto_allowed`, con `PairedAccess`), pero solo vale para
 quien tenga ese acceso (`auto_level_for` con el acceso de quien llama); `prune_auto_at` lo apaga donde ya nadie puede.
+Con `pair --access <servidor>=<none|read|full>` (o el parámetro `access` de `sshorus_emparejar`, que solo prepara esa
+orden) el puente manda lo que pide en `PairRequest.access` (`bridge/access.rs`: leer, topes y claves repetidas, las
+mismas comprobaciones en los dos lados; campo opcional: versiones viejas y nuevas se entienden). La app lo resuelve
+contra los servidores guardados (`pairing/asked.rs`: nombre o id; si no existe, es ambiguo o se contradice no se aplica
+a ninguno, tampoco lo de `*`) y lo pasa al diálogo como valores de partida (`PairPrompt.requested`): se guarda lo que
+mande el diálogo. Nada de eso va en la respuesta al asistente; queda en el registro junto a lo concedido. Pedir no
+toca «Aceptar automáticamente»: el diálogo recibe dónde está activo o guardado (`PairPrompt.auto`, con
+`auto_all_at`: también donde hoy nadie puede usarlo) y avisa al elegir Completo ahí.
 
 **Emparejar por OAuth** (`mcp/oauth/`): para clientes que se conectan por HTTP directo
 (`claude mcp add --transport http sshorus http://127.0.0.1:<puerto>/mcp`), siguiendo la autorización de MCP
