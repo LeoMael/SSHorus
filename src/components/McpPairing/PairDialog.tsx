@@ -1,25 +1,41 @@
 // Diálogo «Conectar un asistente»: una IA pide usar SSHorus, por el puente (`sshorus-mcp pair`) o por HTTP
 // directo con OAuth (desde el navegador). Muestra lo que se sabe de quién lo pide (programa y carpeta, o
 // identidad y navegador), deja elegir los permisos por servidor y espera Aceptar o Rechazar.
+// Si el asistente pidió permisos (`pair --access`), parte de ellos: son valores de partida, decide el usuario.
 // Sin respuesta a tiempo, el motor lo rechaza solo y el diálogo se cierra. Va por encima de Ajustes
 // (McpPairing.css): es fácil que la petición llegue con Ajustes abierto.
 import { Fragment, useState } from "react";
-import { Bot, Info } from "lucide-react";
+import { AlertTriangle, Bot, Info } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { mcp, type McpPairPrompt } from "../../api/mcp";
 import { useProfiles } from "../../stores/profiles";
 import { toast } from "../../stores/toasts";
 import { dropPairRequest, useMcp } from "../../features/mcp/store";
-import { cleanAccess, initialAccess, VIA_LABEL, VIA_NOTE } from "../../features/mcp/pairing";
+import {
+  accessNotes,
+  askedFirst,
+  askSummary,
+  cleanAccess,
+  currentAuto,
+  mergeAuto,
+  promptAccess,
+  unmatchedParts,
+  VIA_LABEL,
+  VIA_NOTE,
+} from "../../features/mcp/pairing";
 import { useSecondsLeft } from "../../features/mcp/useSecondsLeft";
 import { AccessPicker } from "./AccessPicker";
 import "./McpPairing.css";
 
 function PairDialog({ req, total }: { req: McpPairPrompt; total: number }) {
   const servers = useProfiles((s) => s.servers);
-  const [access, setAccess] = useState(() => initialAccess(servers.map((s) => s.id), req.current, req.replaces));
+  const [access, setAccess] = useState(() => promptAccess(servers.map((s) => s.id), req));
   const [busy, setBusy] = useState(false);
   const left = useSecondsLeft(req.expiresAt);
+  const liveAuto = useMcp((s) => (s.autoKnown ? s.auto : null));
+  const auto = currentAuto(mergeAuto(req.auto, liveAuto));
+  const notes = accessNotes(servers.map((s) => s.id), access, req, auto);
+  const unasked = servers.filter((s) => notes[s.id].auto).map((s) => s.name);
 
   const answer = async (accept: boolean) => {
     setBusy(true);
@@ -77,9 +93,28 @@ function PairDialog({ req, total }: { req: McpPairPrompt; total: number }) {
           <p className="mcp-warn">Este asistente ya estaba conectado: si aceptas, su conexión anterior deja de valer.</p>
         )}
         <div className="section-label">Permisos de este asistente</div>
-        <AccessPicker servers={servers} access={access} onChange={setAccess} />
+        {req.requested && <p className="mpair-muted">{askSummary(req.requested, servers)} Puedes cambiarlo antes de aceptar.</p>}
+        {req.requested?.unmatched.map(unmatchedParts).map((u, i) => (
+          <p key={i} className="mcp-warn mpair-unmatched">
+            {u.before}
+            <code>{u.name}</code>
+            {u.after}
+          </p>
+        ))}
+        {unasked.length > 0 && (
+          <div className="mcp-danger" role="alert">
+            <AlertTriangle size={16} />
+            <div>
+              <strong>Hará cambios sin preguntarte</strong> en {unasked.join(", ")}: ahí está activo «Aceptar automáticamente» y vale
+              para quien tenga Completo. Puedes apagarlo en Ajustes → Asistentes de IA.
+            </div>
+          </div>
+        )}
+        <AccessPicker servers={askedFirst(servers, req.requested)} access={access} onChange={setAccess} notes={notes} />
         <p className="mpair-muted">
-          Nunca verá contraseñas. Todo cambio te pedirá permiso en SSHorus y queda en «Actividad del asistente».
+          Nunca verá contraseñas.{" "}
+          {unasked.length > 0 ? "Fuera de esos servidores, todo cambio" : "Todo cambio"} te pedirá permiso en SSHorus y queda en
+          «Actividad del asistente».
         </p>
       </div>
     </Modal>

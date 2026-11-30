@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::super::approval::Pendable;
+use super::super::core::AutoState;
 use super::super::policy::Access;
+use super::asked::Requested;
 use super::token::TokenHash;
 
 /// Cómo se conectó un asistente.
@@ -113,6 +115,10 @@ pub struct PairPrompt {
     pub replaces: bool,
     /// Permisos que ya tenía (si se reemplaza), para empezar desde ahí.
     pub current: BTreeMap<String, Access>,
+    /// Permisos que pide el asistente (None = no pidió nada). Solo valores de partida.
+    pub requested: Option<Requested>,
+    /// «Aceptar automáticamente» activo o guardado (aviso al dar Completo).
+    pub auto: Vec<AutoState>,
     pub timeout_secs: u64,
     /// Unix ms en que se rechaza solo.
     pub expires_at: u64,

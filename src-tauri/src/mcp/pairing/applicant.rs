@@ -1,6 +1,7 @@
 //! Quién pide conectarse: lo mismo venga del puente (`POST /pair`) o de OAuth (`/authorize`). Con esto se
 //! muestra el diálogo, se anota en el registro y se crea su ficha en la lista de asistentes.
 
+use super::super::bridge::access::AccessAsk;
 use super::super::bridge::wire::{self, PairRequest};
 use super::model::{Fact, Via};
 
@@ -17,6 +18,8 @@ pub struct Applicant {
     pub cwd: Option<String>,
     /// Lo que ve el diálogo, en orden.
     pub facts: Vec<Fact>,
+    /// Permisos que pide (solo el puente; por OAuth no se piden).
+    pub asks: Vec<AccessAsk>,
 }
 
 /// Recorta un texto que llega de fuera.
@@ -29,7 +32,7 @@ impl Applicant {
     pub fn new(raw_id: &str, name: &str, via: Via) -> Option<Self> {
         let client_id = wire::clean_client_id(raw_id)?;
         let name = Some(clip(name, 60)).filter(|n| !n.is_empty()).unwrap_or_else(|| client_id.clone());
-        Some(Applicant { client_id, name, via, program: String::new(), pid: None, cwd: None, facts: Vec::new() })
+        Some(Applicant { client_id, name, via, program: String::new(), pid: None, cwd: None, facts: Vec::new(), asks: Vec::new() })
     }
 
     /// Lo que llega del puente, recortado.
@@ -43,6 +46,7 @@ impl Applicant {
             Fact::new("PID", a.pid.map(|p| p.to_string()).unwrap_or_default()),
             Fact::new("Carpeta", a.cwd.clone().unwrap_or_default()),
         ];
+        a.asks = req.access.clone();
         Some(a)
     }
 

@@ -87,6 +87,8 @@ export interface McpAutoState {
   /** Unix ms en que se apaga; null = hasta cerrar SSHorus o guardado (`saved`). */
   until: number | null;
   saved: boolean;
+  /** Alguien puede usarlo hoy ahí (si no, valdría en cuanto alguien reciba Completo). */
+  usable: boolean;
 }
 
 export interface McpStatus {
@@ -118,6 +120,24 @@ export interface McpPairFact {
   value: string;
 }
 
+/** Nivel que un asistente puede pedir («Solo lo marcado» no se pide). */
+export type McpAskLevel = Extract<McpAccess, "none" | "read" | "full">;
+
+/** Algo pedido que no se aplicó a ningún servidor (el nombre viene de fuera, recortado). */
+export interface McpUnmatchedAsk {
+  name: string;
+  access: McpAskLevel;
+  /** No existe, hay varios con ese nombre o se pidió con dos niveles distintos. */
+  why: "missing" | "ambiguous" | "conflict";
+}
+
+/** Permisos que pide un asistente (`sshorus-mcp pair --access …`): solo valores de partida del diálogo. */
+export interface McpRequestedAccess {
+  /** id de servidor → nivel pedido (lo que falta = "none"). */
+  access: Record<string, McpAskLevel>;
+  unmatched: McpUnmatchedAsk[];
+}
+
 /** Un asistente pide emparejarse. */
 export interface McpPairPrompt {
   id: string;
@@ -130,6 +150,10 @@ export interface McpPairPrompt {
   replaces: boolean;
   /** Permisos que ya tenía (si se reemplaza). */
   current: Record<string, McpAccess>;
+  /** null = no pidió permisos concretos (siempre por OAuth). */
+  requested: McpRequestedAccess | null;
+  /** «Aceptar automáticamente» activo o guardado, también donde hoy nadie puede usarlo. */
+  auto: McpAutoState[];
   timeoutSecs: number;
   /** Unix ms en que se rechaza solo. */
   expiresAt: number;

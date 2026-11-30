@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::access::AccessAsk;
+
 /// Ruta HTTP de las peticiones de emparejado.
 pub const PAIR_PATH: &str = "/pair";
 /// Lo que espera la app tu respuesta antes de rechazar sola (segundos).
@@ -50,6 +52,9 @@ pub struct PairRequest {
     pub cwd: Option<String>,
     /// Versión del puente.
     pub version: String,
+    /// Permisos que pide (los de partida del diálogo). Un puente viejo no lo manda; una app vieja lo ignora.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access: Vec<AccessAsk>,
 }
 
 /// Cómo terminó una petición de emparejado.

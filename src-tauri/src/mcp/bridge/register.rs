@@ -65,9 +65,14 @@ pub fn shell_line(program: &str, args: &[String]) -> String {
 
 /// Un argumento listo para pegar en la shell de esta plataforma (sin comillas si no hacen falta).
 pub fn shell_quote(s: &str) -> String {
+    quote_for(cfg!(windows), s)
+}
+
+/// `shell_quote` para Windows (cmd no entiende las comillas simples) o para una shell POSIX.
+pub fn quote_for(windows: bool, s: &str) -> String {
     if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./:=@\\".contains(&b)) {
         s.to_string()
-    } else if cfg!(windows) {
+    } else if windows {
         format!("\"{s}\"")
     } else {
         format!("'{}'", s.replace('\'', r"'\''"))

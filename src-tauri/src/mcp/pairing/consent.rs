@@ -9,6 +9,7 @@ use super::super::bridge::wire::{PairOutcome, PairReply};
 use super::super::core::LOCKED_MSG;
 use super::super::policy::Access;
 use super::applicant::Applicant;
+use super::asked::{self, Requested};
 use super::journal::PairRecord;
 use super::limiter::RateLimiter;
 use super::model::{PairDecision, PairPrompt};
@@ -55,8 +56,9 @@ impl Pairing {
             return Consent::Refused(PairReply::new(PairOutcome::Busy, limit.message()));
         }
         let _slot = Slot { limiter: &self.limiter, client_id: a.client_id.clone() };
-        let record = PairRecord::start(ctx.audit, a);
-        let decision = self.ask(a).await;
+        let requested = asked::resolve(&a.asks, &ctx.servers);
+        let record = PairRecord::start(ctx.audit, a, requested.as_ref());
+        let decision = self.ask(a, requested, ctx).await;
         if (ctx.locked)() {
             record.finish(AuditStatus::Locked, "SSHorus bloqueado", LOCKED_MSG.into());
             return Consent::Refused(PairReply::new(PairOutcome::Locked, LOCKED_MSG));
@@ -78,7 +80,7 @@ impl Pairing {
     }
 
     /// Muestra el diálogo y espera tu respuesta (None = no hubo a tiempo).
-    async fn ask(&self, a: &Applicant) -> Option<PairDecision> {
+    async fn ask(&self, a: &Applicant, requested: Option<Requested>, ctx: &PairContext<'_>) -> Option<PairDecision> {
         let existing = self.registry.get(&a.client_id);
         let prompt = PairPrompt {
             id: uuid::Uuid::new_v4().to_string(),
@@ -88,6 +90,8 @@ impl Pairing {
             facts: a.facts.clone(),
             replaces: existing.is_some(),
             current: existing.map(|c| c.access).unwrap_or_default(),
+            requested,
+            auto: ctx.auto.clone(),
             timeout_secs: self.wait.as_secs(),
             expires_at: now_ms() + self.wait.as_millis() as u64,
         };

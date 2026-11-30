@@ -10,11 +10,12 @@
 //! (configuración copiada a mano) sigue valiendo.
 //!
 //! Partes: `token` (crear y comprobar tokens, puro), `limiter` (límite de peticiones, puro), `model`
-//! (datos), `applicant` (quién lo pide), `consent` (el diálogo y su espera), `registry` (lista guardada y
+//! (datos), `applicant` (quién lo pide), `asked` (los permisos que pide), `consent` (el diálogo y su espera), `registry` (lista guardada y
 //! comprobación de tokens), `journal` (registro de actividad), `notify` (avisos a la interfaz), `route`
 //! (HTTP del puente) y `commands` (comandos Tauri).
 
 pub mod applicant;
+pub mod asked;
 pub mod commands;
 pub mod consent;
 mod journal;
@@ -35,8 +36,10 @@ use zeroize::Zeroizing;
 
 use super::approval::Pending;
 use super::audit::{now_ms, AuditLog, AuditStatus};
+use super::bridge::access;
 use super::bridge::wire::{self, PairOutcome, PairReply, PairRequest, ServerGrant};
 use super::caller::{ClientGrant, PairedAccess};
+use super::core::AutoState;
 use super::policy::Access;
 use crate::error::AppResult;
 use applicant::Applicant;
@@ -53,6 +56,9 @@ pub struct PairContext<'a> {
     pub audit: &'a AuditLog,
     /// Servidores guardados: id → nombre.
     pub servers: BTreeMap<String, String>,
+    /// «Aceptar automáticamente» activo o guardado, también donde hoy nadie puede usarlo: el diálogo avisa de
+    /// que quien reciba Completo ahí no preguntará.
+    pub auto: Vec<AutoState>,
     /// SSHorus se bloqueó (se mira al recibir la respuesta).
     pub locked: &'a (dyn Fn() -> bool + Sync),
 }
@@ -119,6 +125,10 @@ impl Pairing {
 
     /// Petición del puente (`sshorus-mcp pair`) de principio a fin.
     pub async fn request(&self, req: PairRequest, ctx: &PairContext<'_>) -> PairReply {
+        // No depende de los servidores que haya: lo que se contesta antes de aceptar no dice cuáles existen.
+        if let Err(e) = access::check(&req.access) {
+            return PairReply::new(PairOutcome::Invalid, format!("Petición de permisos no válida: {e}."));
+        }
         let Some(a) = Applicant::from_bridge(&req) else {
             return PairReply::new(PairOutcome::Invalid, "Petición de emparejado no válida.");
         };

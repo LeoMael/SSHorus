@@ -14,7 +14,7 @@ use super::config::McpConfig;
 use super::core::{AutoDuration, AutoState};
 use super::policy::{Access, AutoLevel};
 use super::rules::{apply, Rules};
-use super::{emit_auto, ensure_token, prune_auto, regenerate, ClientConfig, McpState, McpStatus};
+use super::{change_access, emit_auto, ensure_token, regenerate, ClientConfig, McpState, McpStatus};
 
 #[tauri::command]
 pub async fn mcp_status(state: State<'_, McpState>) -> AppResult<McpStatus> {
@@ -68,17 +68,18 @@ pub async fn mcp_config(state: State<'_, McpState>) -> AppResult<McpConfig> {
 
 #[tauri::command]
 pub async fn mcp_set_access(app: AppHandle, state: State<'_, McpState>, server_id: String, access: Access) -> AppResult<McpConfig> {
-    state.core.config.update(|c| {
-        c.access.insert(server_id.clone(), access);
+    change_access(&app, &state, || {
+        state.core.config.update(|c| {
+            c.access.insert(server_id.clone(), access);
+        })
     })?;
-    prune_auto(&app, &state)?;
     Ok(state.core.config.get())
 }
 
-/// Servidores con «Aceptar automáticamente» activo ahora.
+/// Servidores con «Aceptar automáticamente» activo o guardado (los que hoy nadie puede usar, con `usable` = false).
 #[tauri::command]
 pub async fn mcp_auto_list(state: State<'_, McpState>) -> AppResult<Vec<AutoState>> {
-    Ok(state.core.auto_list_at(audit::now_ms()))
+    Ok(state.core.auto_all_at(audit::now_ms()))
 }
 
 /// Activa o apaga «Aceptar automáticamente» en un servidor.
@@ -237,8 +238,7 @@ pub async fn mcp_apply_rules(
     server_ids: Vec<String>,
     rules: Rules,
 ) -> AppResult<McpConfig> {
-    state.core.config.update(|c| apply(c, &server_ids, &rules))?;
-    prune_auto(&app, &state)?;
+    change_access(&app, &state, || state.core.config.update(|c| apply(c, &server_ids, &rules)))?;
     Ok(state.core.config.get())
 }
 

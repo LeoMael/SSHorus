@@ -50,7 +50,8 @@ pub const CLIENTS: &[KnownClient] = &[
         path_hints: &["claude-code", "@anthropic-ai"],
         setup: Setup::Cli {
             program: "claude",
-            add: &["mcp", "add", "-s", "{scope}", "-e", "{env}", "sshorus", "--", "{path}"],
+            // El nombre va antes de `-e`: admite varios valores y se quedaría también con él.
+            add: &["mcp", "add", "-s", "{scope}", "sshorus", "-e", "{env}", "--", "{path}"],
             remove: &["mcp", "remove", "-s", "{scope}", "sshorus"],
             scoped: true,
         },

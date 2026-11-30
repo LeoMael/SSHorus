@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { mcp, type McpAccess, type McpAutoState, type McpConfig } from "../../api/mcp";
 import type { ServerProfile } from "../../api/types";
+import { viaSuffix } from "../../lib/jumps";
+import { useProfiles } from "../../stores/profiles";
 import { toast } from "../../stores/toasts";
 import { refreshAuto, useMcp } from "../../features/mcp/store";
 import { autoAllowed } from "../../features/mcp/pairing";
@@ -73,6 +75,7 @@ export function McpServerRow({ server: s, cfg, onChange, auto, now }: Props) {
           <span>{s.name}</span>
           <small className="faint">
             {s.username}@{s.host}
+            {viaSuffix(s, useProfiles.getState().servers)}
           </small>
           {access === "custom" && <small className="faint">Puede: {tasksText(grantsOf(cfg, s.id))}</small>}
           {prot.length > 0 && access !== "none" && <small className="faint">Protegidos: {prot.join(", ")}</small>}

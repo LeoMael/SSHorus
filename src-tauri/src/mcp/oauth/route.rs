@@ -10,6 +10,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use serde_json::{json, Value};
 
+use super::super::audit::now_ms;
 use super::super::backend::Backend;
 use super::super::core::{McpCore, DISABLED_MSG, LOCKED_MSG};
 use super::super::http::{Body, Gate, MCP_PATH};
@@ -135,7 +136,7 @@ pub async fn handle<B: Backend>(req: Request<Incoming>, here: Here, core: &Arc<M
             };
             let servers = core.backend.profiles().servers.into_iter().map(|s| (s.id, s.name)).collect();
             let locked = || gate.locked();
-            let ctx = PairContext { audit: &core.audit, servers, locked: &locked };
+            let ctx = PairContext { audit: &core.audit, servers, auto: core.auto_all_at(now_ms()), locked: &locked };
             outcome(oauth.finish(&id, &ctx).await)
         }
         (Method::POST, metadata::TOKEN_PATH) => {
@@ -143,7 +144,13 @@ pub async fn handle<B: Backend>(req: Request<Incoming>, here: Here, core: &Arc<M
                 return bad("cuerpo no válido");
             };
             let core = core.clone();
-            match blocking(gate, move |o| o.token(&p, &core.audit)).await {
+            let done = blocking(gate, move |o| {
+                let out = o.token(&p, &core.audit);
+                // Canjear un código crea o reemplaza el asistente; repetirlo lo desconecta.
+                core.clients_changed(now_ms());
+                out
+            });
+            match done.await {
                 Some(Ok(t)) => json(StatusCode::OK, &t.to_json()),
                 Some(Err(e)) => json(status(e.status()), &e.to_json()),
                 None => json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "server_error" })),
@@ -162,7 +169,11 @@ pub async fn handle<B: Backend>(req: Request<Incoming>, here: Here, core: &Arc<M
                 return bad("cuerpo no válido");
             };
             let core = core.clone();
-            blocking(gate, move |o| o.revoke(&p, &core.audit)).await;
+            blocking(gate, move |o| {
+                o.revoke(&p, &core.audit);
+                core.clients_changed(now_ms());
+            })
+            .await;
             json(StatusCode::OK, &json!({}))
         }
         _ => json(StatusCode::METHOD_NOT_ALLOWED, &json!({ "error": "invalid_request", "error_description": "método no permitido" })),

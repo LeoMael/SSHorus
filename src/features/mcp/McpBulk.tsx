@@ -2,6 +2,7 @@
 // un nivel, una plantilla de «Solo lo marcado» y, si se quiere, la misma lista de usuarios protegidos.
 import { useState } from "react";
 import { mcp, type McpAccess, type McpConfig, type McpRules, type McpTemplate } from "../../api/mcp";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { toast } from "../../stores/toasts";
 import { ACCESS, nameError, parseNames, TEMPLATES } from "./accessInfo";
@@ -87,7 +88,7 @@ export function McpBulk({ onChange }: { onChange: (cfg: McpConfig) => void }) {
       </div>
       <div className="mcp-marked-tasks">
         {servers.map((s) => (
-          <label key={s.id} className="mcp-check" title={`${s.username}@${s.host}`}>
+          <label key={s.id} className="mcp-check" title={`${s.username}@${s.host}${viaSuffix(s, servers)}`}>
             <input type="checkbox" checked={chosen.has(s.id)} onChange={() => toggle(s.id)} />
             <span>{s.name}</span>
           </label>

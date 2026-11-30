@@ -1,7 +1,7 @@
 //! Emparejado de punta a punta con el motor simulado: `sshorus-mcp pair` (su petición HTTP real) → tu
 //! respuesta en el diálogo (simulada) → el puente usa el token de ese asistente con SUS permisos. También
 //! rechazar, sin respuesta, límite de peticiones, bloqueo, revocar y el puente sin emparejar. El mismo
-//! entorno (con OAuth) lo usan las pruebas de `tests_oauth.rs`.
+//! entorno (con OAuth) lo usan las pruebas de `tests_oauth.rs` y `tests_pair_access.rs`.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -68,7 +68,7 @@ pub(super) struct Env {
     pub ct: CancellationToken,
 }
 
-async fn start(replies: Vec<(&'static str, Reply)>) -> Env {
+pub(super) async fn start(replies: Vec<(&'static str, Reply)>) -> Env {
     start_with(replies, HashMap::new()).await
 }
 
@@ -79,6 +79,7 @@ pub(super) async fn start_with(replies: Vec<(&'static str, Reply)>, docs: HashMa
     let pairing =
         Arc::new(Pairing::new(ClientRegistry::at(None), Box::new(ChanNotifier(tx))).with_wait(Duration::from_millis(400)));
     let oauth = OAuth::new(pairing.clone(), Directory::new(Box::new(StaticDocs(docs)), None));
+    let core = Arc::new(core().with_paired(pairing.clone()));
     let gate = Arc::new(PairGate { locked: AtomicBool::new(false), pairing, oauth });
     let shown = Arc::new(AtomicUsize::new(0));
     let last = Arc::new(Mutex::new(None));
@@ -101,7 +102,6 @@ pub(super) async fn start_with(replies: Vec<(&'static str, Reply)>, docs: HashMa
             g.pairing.reply(&p.id, decision);
         }
     });
-    let core = Arc::new(core());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let ct = CancellationToken::new();
@@ -110,7 +110,7 @@ pub(super) async fn start_with(replies: Vec<(&'static str, Reply)>, docs: HashMa
     Env { port, core, gate, shown, last, ct }
 }
 
-fn request(id: &str) -> PairRequest {
+pub(super) fn request(id: &str) -> PairRequest {
     PairRequest {
         client_id: id.into(),
         name: format!("Asistente {id}"),
@@ -118,6 +118,7 @@ fn request(id: &str) -> PairRequest {
         pid: Some(4242),
         cwd: Some("/home/u/proyecto".into()),
         version: "0.0.0".into(),
+        access: Vec::new(),
     }
 }
 

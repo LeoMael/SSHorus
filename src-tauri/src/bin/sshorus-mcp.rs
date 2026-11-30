@@ -25,7 +25,7 @@ fn pair(args: &[String]) -> i32 {
     let parsed = match bridge::pair::parse_args(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("sshorus-mcp pair: {e}\n\n{}", bridge::pair::HELP);
+            eprintln!("sshorus-mcp pair: {e}\n\n{}", bridge::pair::help());
             return 1;
         }
     };
@@ -38,7 +38,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("pair") {
         if args.iter().any(|a| a == "--help" || a == "-h") {
-            println!("{}", bridge::pair::HELP);
+            println!("{}", bridge::pair::help());
             return;
         }
         std::process::exit(pair(&args[1..]));
@@ -50,7 +50,7 @@ fn main() {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "sshorus-mcp {}: puente MCP por stdio hacia SSHorus.\n\n\
-             Emparejar un asistente (sin copiar secretos):\n  sshorus-mcp pair [--client …] [--scope user|project] [--json]\n\n\
+             Emparejar un asistente (sin copiar secretos):\n  sshorus-mcp pair [--client …] [--access <servidor>=<none|read|full>] [--scope user|project] [--json]\n\n\
              Variables:\n  SSHORUS_MCP_TOKEN   token copiado a mano (Ajustes → Asistentes de IA)\n  \
              SSHORUS_MCP_CLIENT  qué asistente es (lo pone «pair»)\n  \
              SSHORUS_MCP_PORT    puerto (por defecto, el de SSHorus o 47821)\n\n\

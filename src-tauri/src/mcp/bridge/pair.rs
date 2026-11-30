@@ -13,6 +13,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use serde::Serialize;
 
+use super::access::{self, AccessAsk};
 use super::clients::{self, Detected};
 use super::register::{self, Registered, Scope};
 use super::wire::{self, PairOutcome, PairReply, PairRequest, ServerGrant};
@@ -21,21 +22,39 @@ use super::{caller, config, forward, keyring_store, paths};
 /// Margen sobre la espera de la app (que corta a los 2 min) antes de rendirse.
 const EXTRA_WAIT: Duration = Duration::from_secs(15);
 
-pub const HELP: &str = "Uso: sshorus-mcp pair [--client claude|codex|gemini|agy|opencode|auto] [--scope user|project] [--json]
+const HELP: &str = "Uso: sshorus-mcp pair [--client claude|codex|gemini|agy|opencode|auto] [--scope user|project]
+                        [--access <servidor>=<none|read|full>]... [--json]
 
 Pide a SSHorus (abierto y desbloqueado) que empareje este asistente de IA. Aparece un aviso en SSHorus:
 eliges los permisos y pulsas Aceptar. El token se guarda en el llavero del sistema y el puente se
-registra en la configuración del asistente, sin secretos.";
+registra en la configuración del asistente, sin secretos.
+
+--access  Permisos que pide el asistente: el aviso llega con ellos puestos y el usuario puede cambiarlos antes
+          de aceptar. Nombre o id del servidor (sin distinguir mayúsculas); repetible. {any} vale para los
+          servidores que no se nombran; lo que no se pide queda sin acceso. Pide solo lo necesario.
+          Ejemplo: sshorus-mcp pair --access web-prod=full --access {any}";
+
+/// La ayuda, con los ejemplos citados para esta plataforma.
+pub fn help() -> String {
+    help_for(cfg!(windows))
+}
+
+pub fn help_for(windows: bool) -> String {
+    HELP.replace("{any}", &register::quote_for(windows, "*=read"))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairArgs {
     pub client: Option<String>,
     pub scope: Scope,
     pub json: bool,
+    /// Permisos que pide el asistente (vacío = los elige el usuario, como siempre).
+    pub access: Vec<AccessAsk>,
 }
 
 pub fn parse_args(args: &[String]) -> Result<PairArgs, String> {
-    let mut out = PairArgs { client: None, scope: Scope::User, json: false };
+    let mut out = PairArgs { client: None, scope: Scope::User, json: false, access: Vec::new() };
+    let mut asked = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -45,9 +64,11 @@ pub fn parse_args(args: &[String]) -> Result<PairArgs, String> {
                 let v = it.next().ok_or("falta el valor de --scope")?;
                 out.scope = Scope::parse(v).ok_or_else(|| format!("--scope no válido: {v} (usa user o project)"))?;
             }
+            "--access" => asked.push(it.next().ok_or("falta el valor de --access")?),
             other => return Err(format!("opción desconocida: {other}")),
         }
     }
+    out.access = access::parse_all(&asked).map_err(|e| format!("--access: {e}"))?;
     Ok(out)
 }
 
@@ -151,7 +172,7 @@ pub async fn ask_app(port: u16, req: &PairRequest) -> Result<PairReply, AskError
 }
 
 /// La petición con lo que se vio del asistente.
-pub fn build_request(d: &Detected, version: &str) -> PairRequest {
+pub fn build_request(d: &Detected, version: &str, access: &[AccessAsk]) -> PairRequest {
     let own_cwd = std::env::current_dir().ok().map(|p| p.display().to_string());
     PairRequest {
         client_id: d.id.clone(),
@@ -160,6 +181,7 @@ pub fn build_request(d: &Detected, version: &str) -> PairRequest {
         pid: d.process.as_ref().map(|p| p.pid),
         cwd: d.process.as_ref().and_then(|p| p.cwd.clone()).or(own_cwd),
         version: version.to_string(),
+        access: access.to_vec(),
     }
 }
 
@@ -182,7 +204,7 @@ pub async fn run(args: &PairArgs, version: &str, service: &str) -> Report {
              Asistentes de IA (MCP)."
         ));
     }
-    let reply = match ask_app(config::discover_port(), &build_request(&detected, version)).await {
+    let reply = match ask_app(config::discover_port(), &build_request(&detected, version, &args.access)).await {
         Ok(r) => r,
         Err(AskError::Closed) => return failed(CLOSED_HELP.into()),
         Err(AskError::Other(m)) => return failed(m),

@@ -35,6 +35,9 @@ pub struct AutoState {
     pub until: Option<u64>,
     /// Guardado («siempre»).
     pub saved: bool,
+    /// Alguien puede usarlo hoy ahí. Si no, volvería a valer en cuanto alguien reciba Completo (lo avisa el
+    /// diálogo de emparejar).
+    pub usable: bool,
 }
 
 impl<B: Backend> McpCore<B> {
@@ -73,6 +76,25 @@ impl<B: Backend> McpCore<B> {
             changed = true;
         }
         Ok(changed)
+    }
+
+    /// Cambia permisos (`change`) sin que se reactive en silencio un automático guardado donde hoy nadie podía
+    /// usarlo: se apaga antes de conceder nada; y después, donde con el cambio ya nadie pueda usarlo.
+    pub fn change_access<T>(&self, now: u64, change: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+        self.prune_auto_at(now)?;
+        let out = change()?;
+        self.prune_auto_at(now)?;
+        Ok(out)
+    }
+
+    /// Un asistente se conectó o se desconectó por su cuenta (emparejar, OAuth): apaga el modo automático donde
+    /// ya nadie puede usarlo y avisa a la interfaz. Lo que sí puede usar quien acaba de recibir Completo se
+    /// queda: el diálogo lo avisó antes de aceptar.
+    pub fn clients_changed(&self, now: u64) {
+        if let Err(e) = self.prune_auto_at(now) {
+            log::warn!("MCP: no se pudo apagar «Aceptar automáticamente» tras cambiar los asistentes: {e}");
+        }
+        self.backend.auto_changed(&self.auto_all_at(now));
     }
 
     /// Activa (o apaga con `AutoLevel::Off`) el modo automático de un servidor. Quita lo que hubiera
@@ -114,7 +136,13 @@ impl<B: Backend> McpCore<B> {
 
     /// Servidores con el modo automático activo ahora (aunque SSHorus esté bloqueado: es lo que se
     /// configuró; mientras esté bloqueado no se acepta nada).
+    #[cfg(test)]
     pub fn auto_list_at(&self, now: u64) -> Vec<AutoState> {
+        self.auto_all_at(now).into_iter().filter(|a| a.usable).collect()
+    }
+
+    /// Lo mismo con los servidores donde hoy nadie puede usarlo (`usable` = false).
+    pub fn auto_all_at(&self, now: u64) -> Vec<AutoState> {
         let cfg = self.config.get();
         let mut temp = self.auto_temp();
         temp.retain(|_, g| g.active(now));
@@ -122,9 +150,6 @@ impl<B: Backend> McpCore<B> {
             self.backend.profiles().servers.into_iter().map(|s| (s.id, s.name)).collect();
         let mut out = Vec::new();
         for (id, name) in &names {
-            if !self.auto_allowed(id) {
-                continue;
-            }
             let (level, until, saved) = match temp.get(id) {
                 Some(g) => (g.level, g.until, false),
                 None => match cfg.auto_accept.get(id) {
@@ -132,7 +157,8 @@ impl<B: Backend> McpCore<B> {
                     None => continue,
                 },
             };
-            out.push(AutoState { server_id: id.clone(), server_name: name.clone(), level, until, saved });
+            let usable = self.auto_allowed(id);
+            out.push(AutoState { server_id: id.clone(), server_name: name.clone(), level, until, saved, usable });
         }
         out
     }

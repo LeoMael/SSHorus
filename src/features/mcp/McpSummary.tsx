@@ -1,5 +1,6 @@
 // Resumen de un vistazo: qué puede hacer el asistente en cada servidor (nivel, tareas y protegidos).
 import type { McpConfig } from "../../api/mcp";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { summarize } from "./accessInfo";
 import "./Mcp.css";
@@ -22,7 +23,7 @@ export function McpSummary({ cfg }: { cfg: McpConfig | null }) {
           const r = summarize(cfg, s.id);
           return (
             <tr key={s.id}>
-              <td title={`${s.username}@${s.host}`}>{s.name}</td>
+              <td title={`${s.username}@${s.host}${viaSuffix(s, servers)}`}>{s.name}</td>
               <td className={`mcp-acc-${r.access}`}>{r.accessLabel}</td>
               <td>{r.can}</td>
               <td>{r.protectedUsers.length ? r.protectedUsers.join(", ") : <span className="faint">—</span>}</td>

@@ -14,6 +14,7 @@
 //! Esta carpeta se compila dos veces: dentro de la app (pruebas y tipos compartidos, `wire`) y en el
 //! binario `src/bin/sshorus-mcp.rs` (con `#[path]`). Por eso solo usa crates externos, nada de `crate::`.
 
+pub mod access;
 pub mod caller;
 pub mod clients;
 pub mod config;
@@ -144,7 +145,7 @@ async fn handle_message(cfg: &Arc<BridgeConfig>, shared: &SharedRef, tx: &mpsc::
     let Some(token) = token else {
         let Some(id) = id else { return };
         let reply = match unpaired(cfg) {
-            Some(off) if tool == Some(off.tool()) => check_paired(cfg, shared, &id, &off),
+            Some(off) if tool == Some(off.tool()) => check_paired(cfg, shared, &id, &off, msg.pointer("/params/arguments")),
             Some(off) => vec![offline::reply(&off, &id, &method, &msg, &cfg.version)],
             None => vec![error_msg(&id, -32000, NO_TOKEN_MSG)],
         };
@@ -201,8 +202,9 @@ fn unpaired(cfg: &BridgeConfig) -> Option<Offline> {
     Some(Offline::Unpaired { pair_cmd: format!("{} pair", register::shell_quote(&exe)) })
 }
 
-/// La IA llamó a «sshorus_emparejar»: se vuelve a mirar el llavero (quizá ya se emparejó).
-fn check_paired(cfg: &BridgeConfig, shared: &SharedRef, id: &Value, off: &Offline) -> Vec<String> {
+/// La IA llamó a «sshorus_emparejar»: se vuelve a mirar el llavero (quizá ya se emparejó). Si aún no, la orden
+/// para emparejar, con los permisos que pida en `access`.
+fn check_paired(cfg: &BridgeConfig, shared: &SharedRef, id: &Value, off: &Offline, args: Option<&Value>) -> Vec<String> {
     match cfg.pairing.as_ref().and_then(PairLookup::load) {
         Some(token) => {
             lock(shared).token = Some(token);
@@ -211,7 +213,7 @@ fn check_paired(cfg: &BridgeConfig, shared: &SharedRef, id: &Value, off: &Offlin
                 list_changed(),
             ]
         }
-        None => vec![tool_text(id, &off.message(), true)],
+        None => vec![tool_text(id, &off.message_for(args), true)],
     }
 }
 

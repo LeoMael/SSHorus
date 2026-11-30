@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use super::super::bridge::access::{AccessAsk, AskLevel};
 use super::super::caller::{Caller, ClientGrant};
 use super::super::config::McpConfig;
 use super::super::policy::Access;
+use super::asked::{self, Why};
 use super::limiter::{Limited, RateLimiter, MAX_PER_WINDOW, WINDOW_MS};
 use super::model::{clean_access, PairedClient, Via};
 use super::registry::{pick_kid, ClientRegistry, TokenCheck};
@@ -168,4 +170,57 @@ fn paired_client_permissions_replace_the_global_ones() {
     assert_eq!(paired.access_of(&cfg, "s1"), Access::None);
     assert_eq!(paired.access_of(&cfg, "s2"), Access::Full);
     assert_eq!(paired.access_of(&cfg, "s3"), Access::Read);
+}
+
+fn ask(server: &str, level: AskLevel) -> AccessAsk {
+    AccessAsk { server: server.into(), level }
+}
+
+fn saved_servers() -> BTreeMap<String, String> {
+    [("s1", "web-prod"), ("s2", "db"), ("s3", "Gemelo"), ("s4", "gemelo")].map(|(k, v)| (k.to_string(), v.to_string())).into()
+}
+
+#[test]
+fn asked_access_resolves_names_ids_and_the_rest() {
+    let servers = saved_servers();
+    assert_eq!(asked::resolve(&[], &servers), None, "sin petición");
+    // Nombre o id, sin distinguir mayúsculas; lo no pedido no aparece (Sin acceso).
+    let r = asked::resolve(&[ask("WEB-Prod", AskLevel::Full), ask("S2", AskLevel::Read)], &servers).unwrap();
+    assert_eq!(r.access, BTreeMap::from([("s1".to_string(), Access::Full), ("s2".to_string(), Access::Read)]));
+    assert!(r.unmatched.is_empty());
+    // «*» vale para los no nombrados.
+    let r = asked::resolve(&[ask("*", AskLevel::Read), ask("db", AskLevel::None)], &servers).unwrap();
+    assert_eq!(r.access["s1"], Access::Read);
+    assert_eq!(r.access["s2"], Access::None);
+    assert_eq!(r.access["s3"], Access::Read);
+}
+
+#[test]
+fn asked_access_unknown_ambiguous_or_contradictory_applies_to_none() {
+    let servers = saved_servers();
+    let asks = [
+        ask("no-existe", AskLevel::Full),
+        ask("GEMELO", AskLevel::None),
+        // El mismo servidor, por nombre y por id, con niveles distintos.
+        ask("web-prod", AskLevel::Full),
+        ask("s1", AskLevel::Read),
+        ask("*", AskLevel::Full),
+    ];
+    let r = asked::resolve(&asks, &servers).unwrap();
+    let why: Vec<_> = r.unmatched.iter().map(|u| (u.name.as_str(), u.why)).collect();
+    assert_eq!(
+        why,
+        vec![("no-existe", Why::Missing), ("GEMELO", Why::Ambiguous), ("web-prod", Why::Conflict), ("s1", Why::Conflict)]
+    );
+    // Los nombrados no reciben lo de «*» aunque su petición no se pudiera aplicar.
+    assert_eq!(r.access, BTreeMap::from([("s2".to_string(), Access::Full)]));
+    let text = asked::journal_text(&asks, &r);
+    assert!(text.starts_with("no-existe: Completo (no está en SSHorus), GEMELO: Sin acceso (hay varios"), "{text}");
+    assert!(text.ends_with("los demás: Completo"), "{text}");
+    // Dos veces el mismo nivel (nombre e id): vale.
+    let r = asked::resolve(&[ask("web-prod", AskLevel::Read), ask("s1", AskLevel::Read)], &servers).unwrap();
+    assert_eq!((r.access.len(), r.unmatched.len()), (1, 0));
+    // Un nombre larguísimo se recorta para mostrarlo.
+    let r = asked::resolve(&[ask(&"x".repeat(90), AskLevel::Read)], &servers).unwrap();
+    assert_eq!(r.unmatched[0].name.chars().count(), 61);
 }

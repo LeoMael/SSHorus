@@ -300,18 +300,17 @@ pub(super) async fn regenerate(state: &McpState) -> AppResult<Zeroizing<String>>
 }
 
 pub(super) fn emit_auto(app: &AppHandle, state: &McpState) -> Vec<core::AutoState> {
-    let list = state.core.auto_list_at(audit::now_ms());
+    let list = state.core.auto_all_at(audit::now_ms());
     let _ = app.emit(EV_AUTO, &list);
     list
 }
 
-/// Tras cambiar permisos (generales o de un asistente): apaga «Aceptar automáticamente» donde ya nadie
-/// puede usarlo y avisa a la interfaz.
-pub(super) fn prune_auto(app: &AppHandle, state: &McpState) -> AppResult<()> {
-    if state.core.prune_auto_at(audit::now_ms())? {
-        emit_auto(app, state);
-    }
-    Ok(())
+/// Cambia permisos (generales o de un asistente) apagando «Aceptar automáticamente» donde nadie puede usarlo,
+/// antes y después, y avisa a la interfaz.
+pub(super) fn change_access<T>(app: &AppHandle, state: &McpState, change: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+    let out = state.core.change_access(audit::now_ms(), change);
+    emit_auto(app, state);
+    out
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {

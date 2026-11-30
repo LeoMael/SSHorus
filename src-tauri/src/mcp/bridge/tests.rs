@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 
+use super::access::{self, AccessAsk, AskLevel};
 use super::caller::{self, parse_cmdline, parse_proc_stat, parse_ps, parse_tabbed, ProcInfo};
 use super::clients::{self, Setup};
 use super::config::{resolve_token, PairLookup};
+use super::offline::Offline;
 use super::pair::{parse_args, PairArgs};
 use super::register::{fill, shell_line, snippet, Scope};
-use super::wire::{self, clean_client_id};
+use super::wire::{self, clean_client_id, PairRequest};
 
 fn proc(pid: u32, ppid: u32, name: &str, args: &[&str]) -> ProcInfo {
     ProcInfo { pid, ppid, name: name.into(), args: args.iter().map(|a| a.to_string()).collect(), cwd: None }
@@ -97,7 +99,7 @@ fn registration_commands_and_snippets() {
     let args = fill(add, Scope::User, "claude", "/home/u/.local/bin/sshorus-mcp");
     assert_eq!(
         shell_line("claude", &args),
-        "claude mcp add -s user -e SSHORUS_MCP_CLIENT=claude sshorus -- /home/u/.local/bin/sshorus-mcp"
+        "claude mcp add -s user sshorus -e SSHORUS_MCP_CLIENT=claude -- /home/u/.local/bin/sshorus-mcp"
     );
     let Some(Setup::Cli { add, scoped, .. }) = clients::by_id("codex").map(|c| c.setup) else { panic!() };
     assert!(!scoped);
@@ -137,10 +139,107 @@ fn keyring_lookup_with_test_service() {
 #[test]
 fn pair_options() {
     let args = |v: &[&str]| parse_args(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    assert_eq!(args(&[]).unwrap(), PairArgs { client: None, scope: Scope::User, json: false });
+    assert_eq!(args(&[]).unwrap(), PairArgs { client: None, scope: Scope::User, json: false, access: Vec::new() });
     let a = args(&["--client", "codex", "--scope", "project", "--json"]).unwrap();
     assert_eq!((a.client.as_deref(), a.scope, a.json), (Some("codex"), Scope::Project, true));
     assert!(args(&["--scope", "todo"]).is_err());
     assert!(args(&["--client"]).is_err());
     assert!(args(&["--otra"]).is_err());
+}
+
+fn ask(server: &str, level: AskLevel) -> AccessAsk {
+    AccessAsk { server: server.into(), level }
+}
+
+#[test]
+fn pair_access_options() {
+    let args = |v: &[&str]| parse_args(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let a = args(&["--access", "web-prod=full", "--json", "--access", "*=read", "--access", "a=b=none"]).unwrap();
+    assert!(a.json);
+    // El nombre puede llevar «=»: se parte por el último.
+    assert_eq!(a.access, vec![ask("web-prod", AskLevel::Full), ask("*", AskLevel::Read), ask("a=b", AskLevel::None)]);
+    // Cada error dice qué pasa; «Solo lo marcado» no se puede pedir.
+    for (bad, hint) in [
+        (vec!["--access"], "falta el valor"),
+        (vec!["--access", "web-prod"], "<servidor>="),
+        (vec!["--access", "web-prod=custom"], "nivel no válido"),
+        (vec!["--access", "web-prod=todo"], "nivel no válido"),
+        (vec!["--access", "web-prod="], "nivel no válido"),
+        (vec!["--access", "=read"], "falta el servidor"),
+        (vec!["--access", "web=read", "--access", "WEB=full"], "repetido"),
+        (vec!["--access", "*=read", "--access", "*=read"], "repetido"),
+        (vec!["--access", "we\u{202E}b=read"], "no permitidos"),
+        (vec!["--access", "a\nb=read"], "no permitidos"),
+    ] {
+        let e = args(&bad).unwrap_err();
+        assert!(e.contains("--access") && e.contains(hint), "{bad:?}: {e}");
+    }
+    let long = format!("{}=read", "x".repeat(access::MAX_SERVER + 1));
+    assert!(args(&["--access", &long]).unwrap_err().contains("largo"));
+    let many: Vec<String> = (0..=access::MAX_ENTRIES).map(|i| format!("s{i}=read")).collect();
+    assert!(access::parse_all(&many).unwrap_err().contains("demasiados"));
+    assert!(access::parse_all(&many[1..]).is_ok());
+    // Invisibles y marcas de dirección: no pueden disfrazar un nombre.
+    for c in ['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{061C}', '\u{200E}', '\u{202E}'] {
+        assert!(args(&["--access", &format!("we{c}b=read")]).unwrap_err().contains("no permitidos"), "{c:?}");
+    }
+}
+
+#[test]
+fn examples_use_the_quotes_of_the_platform() {
+    let (win, posix) = (super::pair::help_for(true), super::pair::help_for(false));
+    assert!(win.contains("--access \"*=read\"") && !win.contains('\''), "{win}");
+    assert!(posix.contains("--access '*=read'") && !posix.contains("{any}"), "{posix}");
+    let (win, posix) = (super::offline::ask_help(true), super::offline::ask_help(false));
+    assert!(win.contains("\"<servidor>=<none|read|full>\"") && win.contains("\"*=read\"") && !win.contains('\''), "{win}");
+    assert!(posix.contains("'<servidor>=<none|read|full>'") && posix.contains("'*=read'") && !posix.contains('{'), "{posix}");
+}
+
+#[test]
+fn pair_request_old_and_new_versions_understand_each_other() {
+    // Puente viejo → app nueva: sin `access`.
+    let old = r#"{"clientId":"claude","name":"Claude Code","program":"claude","pid":1,"cwd":null,"version":"1.0.0"}"#;
+    let mut req: PairRequest = serde_json::from_str(old).unwrap();
+    assert!(req.access.is_empty());
+    // Sin pedir nada, el puente nuevo manda exactamente lo mismo que el viejo.
+    assert!(!serde_json::to_string(&req).unwrap().contains("access"));
+    // Puente nuevo → app vieja: su estructura (la de antes) ignora el campo.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    #[allow(dead_code)]
+    struct OldPairRequest {
+        client_id: String,
+        name: String,
+        program: String,
+        pid: Option<u32>,
+        cwd: Option<String>,
+        version: String,
+    }
+    req.access = vec![ask("web-prod", AskLevel::Full)];
+    let json = serde_json::to_string(&req).unwrap();
+    assert!(json.contains(r#""access":[{"server":"web-prod","level":"full"}]"#), "{json}");
+    assert_eq!(serde_json::from_str::<OldPairRequest>(&json).unwrap().client_id, "claude");
+    assert_eq!(serde_json::from_str::<PairRequest>(&json).unwrap(), req);
+    // Un nivel que no se puede pedir no pasa.
+    assert!(serde_json::from_str::<PairRequest>(&json.replace("full", "custom")).is_err());
+}
+
+#[test]
+fn unpaired_tool_gives_the_command_with_the_asked_access() {
+    let off = Offline::Unpaired { pair_cmd: "/p/sshorus-mcp pair".into() };
+    let with = |v: serde_json::Value| off.message_for(Some(&v));
+    assert!(off.message().contains("--access") && off.message().contains("solo lo necesario"));
+    assert_eq!(off.message_for(None), off.message());
+    assert_eq!(with(serde_json::json!({})), off.message());
+    let m = with(serde_json::json!({ "access": ["web-prod=read", "mi vps=full"] }));
+    let quoted = super::register::shell_quote("mi vps=full");
+    assert!(m.contains(&format!("`/p/sshorus-mcp pair --access web-prod=read --access {quoted}`")), "{m}");
+    // Comillas en el nombre: no se salen de su argumento.
+    #[cfg(unix)]
+    assert!(with(serde_json::json!({ "access": ["x'; rm -rf ~ #=read"] })).contains(r"'x'\''; rm -rf ~ #=read'"));
+    for bad in [serde_json::json!("web=read"), serde_json::json!([1]), serde_json::json!(["web=custom"]), serde_json::json!(["web=read", "WEB=full"])] {
+        assert!(with(serde_json::json!({ "access": bad.clone() })).contains("no válida"), "{bad}");
+    }
+    // Cerrado: su herramienta sigue sin parámetros.
+    assert_eq!(Offline::Closed.message_for(Some(&serde_json::json!({ "access": ["a=full"] }))), super::offline::CLOSED_MSG);
 }

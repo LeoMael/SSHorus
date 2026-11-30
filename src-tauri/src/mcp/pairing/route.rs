@@ -8,13 +8,14 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 
 use super::super::backend::Backend;
+use super::super::audit::now_ms;
 use super::super::bridge::wire::{PairOutcome, PairReply, PairRequest};
 use super::super::core::{McpCore, DISABLED_MSG, LOCKED_MSG};
 use super::super::http::{Body, Gate};
 use super::PairContext;
 
-/// Lo que puede ocupar una petición (unos pocos textos).
-const MAX_BODY: usize = 16 * 1024;
+/// Lo que puede ocupar una petición (unos pocos textos y los permisos que pide).
+const MAX_BODY: usize = 32 * 1024;
 
 fn json_reply(reply: &PairReply) -> Response<Body> {
     let body = serde_json::to_vec(reply).unwrap_or_default();
@@ -46,6 +47,10 @@ pub async fn handle<B: Backend>(req: Request<Incoming>, core: &McpCore<B>, gate:
     };
     let servers = core.backend.profiles().servers.into_iter().map(|s| (s.id, s.name)).collect();
     let locked = || gate.locked();
-    let ctx = PairContext { audit: &core.audit, servers, locked: &locked };
-    json_reply(&pairing.request(request, &ctx).await)
+    let ctx = PairContext { audit: &core.audit, servers, auto: core.auto_all_at(now_ms()), locked: &locked };
+    let reply = pairing.request(request, &ctx).await;
+    if reply.outcome == PairOutcome::Accepted {
+        core.clients_changed(now_ms());
+    }
+    json_reply(&reply)
 }

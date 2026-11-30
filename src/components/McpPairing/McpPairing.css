@@ -87,6 +87,56 @@
   white-space: nowrap;
 }
 
+/* Avisos de un servidor en el diálogo: lo pedido, lo que cambia y «Aceptar automáticamente». */
+.mpair-row-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-bottom: 4px;
+  font-size: var(--fs-sm);
+}
+.mpair-asked {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+}
+.mpair-asked.full {
+  border-color: var(--orange);
+  color: var(--orange);
+  font-weight: 600;
+}
+.mpair-before {
+  color: var(--accent);
+}
+.mpair-auto {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--orange);
+}
+.mpair-auto.all {
+  color: var(--red);
+}
+.mpair-auto > svg {
+  flex: none;
+}
+.mpair-body .mpair-unmatched {
+  margin: 0;
+  word-break: break-word;
+}
+
+/* El nombre lo elige quien lo pide: con fondo propio y sin que su escritura mueva el resto. */
+.mpair-unmatched code {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+}
+
 /* ───── Lista en Ajustes ───── */
 .mpair-client {
   padding: 8px 16px;

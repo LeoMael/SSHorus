@@ -4,6 +4,7 @@
 
 use super::super::audit::{AuditEntry, AuditLog, AuditStatus};
 use super::applicant::Applicant;
+use super::asked::{self, Requested};
 use super::model::PairedClient;
 
 pub const TOOL_PAIR: &str = "emparejar";
@@ -23,22 +24,27 @@ fn entry(tool: &str, client_id: &str, name: &str) -> AuditEntry {
 pub struct PairRecord<'a> {
     log: &'a AuditLog,
     entry: AuditEntry,
+    /// Lo que pidió: se anota junto al resultado (lo concedido, o el rechazo).
+    asked: Option<String>,
 }
 
 impl<'a> PairRecord<'a> {
-    pub fn start(log: &'a AuditLog, a: &Applicant) -> Self {
+    pub fn start(log: &'a AuditLog, a: &Applicant, requested: Option<&Requested>) -> Self {
         let mut e = entry(TOOL_PAIR, &a.client_id, &a.name);
         e.detail = a.detail();
         e.message = Some("Esperando tu respuesta en SSHorus".into());
         log.record(e.clone());
-        PairRecord { log, entry: e }
+        PairRecord { log, entry: e, asked: requested.map(|r| asked::journal_text(&a.asks, r)) }
     }
 
     /// Termina la entrada (se escribe en el archivo).
     pub fn finish(mut self, status: AuditStatus, approved_by: &str, message: String) {
         self.entry.status = status;
         self.entry.approved_by = Some(approved_by.to_string());
-        self.entry.message = Some(message);
+        self.entry.message = Some(match &self.asked {
+            Some(asked) => format!("{message} Pidió: {asked}."),
+            None => message,
+        });
         self.entry.duration_ms = Some(super::super::audit::now_ms().saturating_sub(self.entry.at));
         self.log.record(self.entry);
     }

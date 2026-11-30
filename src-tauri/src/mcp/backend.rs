@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::approval::{ApprovalRequest, Decision, PendingApprovals};
+use super::core::AutoState;
 use super::pty_run::{self, PromptAsk, PtyOptions, PtyOutcome};
 use super::ui::UiBridge;
 use crate::error::{AppError, AppResult};
@@ -59,6 +60,8 @@ pub trait Backend: Send + Sync + 'static {
         exec_id: &str,
     ) -> impl Future<Output = AppResult<ExecResult>> + Send;
     fn cancel_exec(&self, exec_id: &str) -> bool;
+    /// Cambió «Aceptar automáticamente» (o quién puede usarlo): avisar a la interfaz.
+    fn auto_changed(&self, _list: &[AutoState]) {}
     /// Ejecuta en un terminal (PTY) de la conexión y contesta sus preguntas de contraseña con lo que llegue
     /// por `prompts` (`pty_run.rs`). Cancelable con `cancel_exec(exec_id)`.
     fn run_pty(
@@ -165,6 +168,10 @@ pub(crate) fn bring_to_front(app: &AppHandle) {
 impl Backend for TauriBackend {
     fn vault_locked(&self) -> bool {
         Vault::global().status().locked
+    }
+
+    fn auto_changed(&self, list: &[AutoState]) {
+        let _ = self.app.emit(super::EV_AUTO, list);
     }
 
     fn profiles(&self) -> ProfilesData {
