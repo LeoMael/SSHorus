@@ -40,6 +40,14 @@ eq(findMatches(servers, "", "otro.com", 22, "root"), { exact: null, sameHost: []
 eq(findMatches(servers, "", "", 22, "root"), { exact: null, sameHost: [] }, "sin host");
 eq(findMatches(servers, "", "web.example.com", 22, "").exact, null, "sin usuario no hay repetido exacto");
 
+// Intermedios
+{
+  const inner = { ...servers[0], id: "in", jumpId: servers[2].id };
+  const all = [servers[2], inner];
+  eq(findMatches(all, "", inner.host, inner.port, inner.username).exact, null, "directo no es el mismo que por un intermedio");
+  eq(findMatches(all, "", inner.host, inner.port, inner.username, servers[2].id).exact?.id, "in", "por el mismo intermedio, sí");
+}
+
 // Dirección
 eq(serverAddress(servers[0]), "root@web.example.com", "sin :22");
 eq(serverAddress(servers[2]), "root@db.example.com:2222", "con puerto");

@@ -3,7 +3,7 @@
 //! 30–120 s y la reconexión normal se rinde tras pocos intentos).
 //!
 //! La interfaz avisa con `ssh_expect_reboot` justo antes de lanzar el reinicio. Queda apuntado para
-//! todas las sesiones abiertas con el mismo servidor (host y puerto): pestañas, el Panel de VPS…
+//! todas las sesiones abiertas con el mismo servidor (host, puerto y saltos) y las que pasan por él.
 //! Cuando el vigilante ve la caída (`take`), reintenta hasta el plazo con esperas espaciadas
 //! (`Budget::reboot`), aunque la reconexión automática esté desactivada. Mientras arranca, el servidor
 //! puede rechazar la entrada un momento (pam_nologin: «System is booting up»): unas pocas
@@ -14,6 +14,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
+use crate::ssh::jump::route_touches;
 use crate::ssh::SessionStore;
 
 /// Lo más que se puede pedir esperar (s).
@@ -128,7 +129,7 @@ impl Budget {
     /// Un error que normalmente corta los reintentos, ¿se puede pasar por alto esta vez? Solo la
     /// autenticación fallida durante un reinicio, y pocas veces.
     pub fn tolerate(&mut self, e: &AppError) -> bool {
-        if !self.is_reboot() || !matches!(e, AppError::AuthFailed(_)) {
+        if !self.is_reboot() || !matches!(e.root(), AppError::AuthFailed(_)) {
             return false;
         }
         self.auth_failures += 1;
@@ -137,12 +138,12 @@ impl Budget {
 }
 
 /// Avisa que el servidor de esa sesión se va a reiniciar: todas las sesiones abiertas con el mismo
-/// servidor (host y puerto) esperarán hasta `wait_secs` a que vuelva. `wait_secs` 0 = olvidar.
+/// servidor (misma máquina y camino) y las que pasan por él como intermedio esperarán hasta `wait_secs` a que vuelva. `wait_secs` 0 = olvidar.
 /// Devuelve cuántas sesiones quedaron avisadas.
 pub async fn expect_for_session(sessions: &SessionStore, session_id: &str, wait_secs: u32) -> AppResult<u32> {
     let all = sessions.list().await;
     let target = match all.iter().find(|s| s.id == session_id) {
-        Some(s) => (s.host.to_ascii_lowercase(), s.port),
+        Some(s) => s.route.clone(),
         None if wait_secs == 0 => {
             forget(session_id);
             return Ok(0);
@@ -151,10 +152,7 @@ pub async fn expect_for_session(sessions: &SessionStore, session_id: &str, wait_
     };
     let wait = Duration::from_secs(u64::from(wait_secs.min(MAX_WAIT_SECS)));
     let mut n = 0;
-    for s in all
-        .iter()
-        .filter(|s| (s.host.to_ascii_lowercase(), s.port) == target)
-    {
+    for s in all.iter().filter(|s| route_touches(&s.route, &target)) {
         if wait.is_zero() {
             forget(&s.id);
         } else {

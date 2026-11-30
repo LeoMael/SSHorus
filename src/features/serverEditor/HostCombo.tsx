@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import type { ServerProfile } from "../../api/types";
+import { viaSuffix } from "../../lib/jumps";
 import { hostSuggestions, serverAddress } from "../profiles/serverMatches";
 
 export function HostCombo({
@@ -131,7 +132,7 @@ export function HostCombo({
                 onMouseEnter={() => setHi(i)}
               >
                 <span className="cd-combo-name">{s.name || s.host}</span>
-                <span className="mono faint">{serverAddress(s)}</span>
+                <span className="mono faint">{serverAddress(s)}{viaSuffix(s, servers)}</span>
                 {sel && <Check size={13} />}
               </div>
             );

@@ -16,6 +16,12 @@ eq(classifyConnectError({ kind: "NeedsPassword", message: "x" }, "password").att
 eq(classifyConnectError({ kind: "HostKeyChanged" }, "key").attention, "hostkey-changed", "huella cambiada");
 eq(classifyConnectError({ kind: "AuthFailed", message: "no" }, "password").attention, "auth", "contraseña rechazada");
 eq(classifyConnectError({ kind: "AuthFailed", message: "no" }, "key"), { attention: null, message: "Autenticación fallida: no" }, "llave rechazada");
+{
+  const at = (kind: string, dest: boolean) => ({ kind, message: "En el servidor…: no", hop: { name: "Bastión", dest } });
+  eq(classifyConnectError(at("NeedsPassword", false), "key"), { attention: "password", message: "Servidor intermedio «Bastión»: Falta la contraseña (no está guardada)" }, "el intermedio pide la suya");
+  eq(classifyConnectError(at("AuthFailed", false), "password"), { attention: null, message: "En el servidor…: no" }, "su rechazo no es la contraseña del destino");
+  eq(classifyConnectError(at("AuthFailed", true), "password").attention, "auth", "el del destino, sí");
+}
 eq(classifyConnectError(new Error("sin red"), "password"), { attention: null, message: "sin red" }, "otro error");
 
 eq(errText("texto"), "texto", "cadena");

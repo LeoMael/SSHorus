@@ -2,15 +2,15 @@
 
 use std::time::Duration;
 
-use russh::client::Handle;
 use serde::Serialize;
 
-use super::{connect_full, keepalive_interval, open_transport, target, Credentials, DEFAULT_KEEPALIVE_SECS};
+use super::chain::{close_quietly, probe_chain, Reached};
+use super::{keepalive_interval, target, Credentials, Leg, DEFAULT_KEEPALIVE_SECS};
 use crate::error::{AppError, AppResult};
-use crate::ssh::handler::{ClientHandler, HostKeyPolicy};
+use crate::ssh::handler::HostKeyPolicy;
 use crate::types::ServerProfile;
 
-/// Tiempo máximo de «Probar conexión» (red + huella + autenticación).
+/// Tiempo máximo de «Probar conexión» (red + huella + autenticación) por cada servidor de la cadena.
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Parte de la autenticación que «Probar conexión» no pudo comprobar.
@@ -35,17 +35,13 @@ pub struct ConnectionTest {
     pub elapsed_ms: u64,
 }
 
-/// Cierra una conexión de prueba sin esperar más de 2 s.
-async fn close_quietly(handle: &Handle<ClientHandler>) {
-    let fut = handle.disconnect(russh::Disconnect::ByApplication, "Prueba de conexión", "es");
-    let _ = tokio::time::timeout(Duration::from_secs(2), fut).await;
-}
-
 /// Comprueba que se puede entrar con estos datos (aún sin guardar) y desconecta enseguida.
 /// La huella se verifica igual que al conectar (`HostKeyUnknown` / `HostKeyChanged`).
 /// Si falta la contraseña o la frase, solo comprueba la red y la huella (`skipped`).
-/// Termina con `Network` si pasa `limit` y con `Canceled` si se cancela `cancel`.
+/// Con intermedios (`hops`) pasa por ellos: en esos sí hay que poder entrar (si no, el error dice en cuál).
+/// Termina con `Network` si pasa `limit` (por cada servidor de la cadena) y con `Canceled` si se cancela `cancel`.
 pub async fn test_connection(
+    hops: &[Leg],
     profile: &ServerProfile,
     creds: Credentials,
     policy: HostKeyPolicy,
@@ -55,29 +51,26 @@ pub async fn test_connection(
     let (host, port) = target(profile)?;
     let start = std::time::Instant::now();
     let keepalive = keepalive_interval(DEFAULT_KEEPALIVE_SECS);
+    let limit = limit * u32::try_from(hops.len() + 1).unwrap_or(1);
     let work = async {
-        let skipped = match connect_full(profile, creds, policy.clone(), keepalive).await {
-            Ok((session, _)) => {
-                close_quietly(&session.handle).await;
-                return Ok(None);
+        match probe_chain(hops, profile, creds, policy, keepalive).await? {
+            Reached::In(handle) => {
+                close_quietly(&handle).await;
+                AppResult::Ok(None)
             }
-            Err(AppError::NeedsOtp(_)) => return Ok(Some(AuthSkipped::Otp)),
-            // Sin el secreto no se puede autenticar: se comprueba al menos la red y la huella.
-            Err(AppError::NeedsPassword) => AuthSkipped::Password,
-            Err(AppError::NeedsPassphrase) => AuthSkipped::Passphrase,
-            Err(e) => return Err(e),
-        };
-        let (handle, _) = open_transport(&host, port, policy, keepalive).await?;
-        close_quietly(&handle).await;
-        Ok(Some(skipped))
+            Reached::Needs(AppError::NeedsOtp(_)) => Ok(Some(AuthSkipped::Otp)),
+            Reached::Needs(AppError::NeedsPassphrase) => Ok(Some(AuthSkipped::Passphrase)),
+            Reached::Needs(_) => Ok(Some(AuthSkipped::Password)),
+        }
     };
     let skipped = tokio::select! {
         _ = cancel.cancelled() => return Err(AppError::Canceled),
         r = tokio::time::timeout(limit, work) => match r {
             Ok(r) => r?,
             Err(_) => {
+                let via = if hops.is_empty() { "" } else { ", pasando por sus servidores intermedios," };
                 return Err(AppError::Network(format!(
-                    "{host}:{port} no respondió en {} s (puede estar apagado, el puerto cerrado o un cortafuegos en medio)",
+                    "{host}:{port}{via} no respondió en {} s (puede estar apagado, el puerto cerrado o un cortafuegos en medio)",
                     limit.as_secs().max(1)
                 )));
             }
@@ -88,3 +81,7 @@ pub async fn test_connection(
         elapsed_ms: start.elapsed().as_millis() as u64,
     })
 }
+
+#[cfg(test)]
+#[path = "probe_tests.rs"]
+mod tests;

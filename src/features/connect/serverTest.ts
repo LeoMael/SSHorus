@@ -5,6 +5,8 @@ import { isApiError, errorMessage } from "../../api/core";
 import type { AuthMethod, ServerProfile } from "../../api/types";
 import { newExecId } from "../../api/snippets";
 import { confirmHostKey } from "./ConnectDialogs";
+import type { HopSecretBox } from "./hopSecrets";
+import { HopDialogs } from "./hops";
 
 export type TestOutcome =
   | { status: "ok"; result: ConnectionTest }
@@ -18,31 +20,40 @@ export interface TestSecrets {
   useSavedSecret?: boolean;
 }
 
-/** Vueltas máximas (cada huella aceptada repite la prueba una vez). */
+/** Vueltas máximas (cada huella aceptada o dato de un intermedio repite la prueba una vez). */
 const MAX_TRIES = 3;
 
 /**
  * Prueba la conexión con un servidor aún sin guardar. `onTestId` recibe el id de cada intento para
- * poder cancelarlo con `ssh.cancelTest`; `canceled()` corta el bucle entre intentos.
+ * poder cancelarlo con `ssh.cancelTest`; `canceled()` corta el bucle entre intentos. `shared`: lo escrito para
+ * los servidores intermedios, si se prueban varios destinos seguidos.
  */
 export async function testServerConnection(
   draft: ServerProfile,
   secrets: TestSecrets,
   onTestId: (id: string) => void,
   canceled: () => boolean,
+  shared?: HopSecretBox,
 ): Promise<TestOutcome> {
-  for (let i = 0; i < MAX_TRIES; i++) {
+  const hops = new HopDialogs(draft, shared);
+  for (let i = 0; i < hops.steps(MAX_TRIES); i++) {
     if (canceled()) return { status: "canceled" };
     const id = newExecId();
     onTestId(id);
     try {
-      const result = await ssh.testConnection(id, draft, secrets);
+      const result = await ssh.testConnection(id, draft, { ...secrets, hops: hops.secrets() });
+      hops.succeeded();
       return { status: "ok", result };
     } catch (e) {
       if (canceled() || isApiError(e, "Canceled")) return { status: "canceled" };
+      const step = isApiError(e) ? await hops.answer(e) : null;
+      if (canceled()) return { status: "canceled" };
+      if (step?.kind === "retry") continue;
+      if (step?.kind === "cancel") return { status: "error", message: "No se entró en el servidor intermedio: no se probó la conexión." };
+      if (step?.kind === "fail") return { status: "error", message: step.message };
       if (isApiError(e) && (e.kind === "HostKeyUnknown" || e.kind === "HostKeyChanged") && e.hostKey) {
         const changed = e.kind === "HostKeyChanged";
-        const trust = await confirmHostKey(e.hostKey, changed);
+        const trust = await confirmHostKey(e.hostKey, changed, e.hop);
         if (canceled()) return { status: "canceled" };
         if (!trust) {
           return {
@@ -73,11 +84,12 @@ function detail(message: string, prefix: string): string {
 /** Error de la prueba en lenguaje simple. */
 export function describeTestError(e: unknown, auth: AuthMethod): string {
   if (!isApiError(e)) return errorMessage(e);
+  if (e.hop && !e.hop.dest) return e.message;
   switch (e.kind) {
     case "Network":
-      return detail(e.message, "No se pudo conectar: ");
+      return detail(e.detail, "No se pudo conectar: ");
     case "AuthFailed": {
-      const d = detail(e.message, "Autenticación fallida: ");
+      const d = detail(e.detail, "Autenticación fallida: ");
       if (d.includes("frase")) return "La frase de la llave es incorrecta.";
       if (d.includes("segundo método")) return `Llave aceptada, pero ${d}.`;
       if (auth === "password") return "El servidor rechazó el usuario o la contraseña.";

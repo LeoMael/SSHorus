@@ -1,5 +1,6 @@
 // Sincronizar configuración: qué se sube (sin contraseñas) y cómo se fusiona al importar.
 import type { Project, ServerProfile, Snippet } from "../../api/types";
+import { machineRoute } from "../../lib/jumps";
 import { parseTmuxMode } from "../tmux/logic";
 
 export const SYNC_FORMAT = "sshorus-config";
@@ -49,6 +50,8 @@ export function parsePayload(v: unknown): SyncPayload {
       tmux: parseTmuxMode(s.tmux),
       // Solo el modo: la contraseña de sudo guardada nunca viaja en la copia.
       sudoMode: s.sudoMode === "login" || s.sudoMode === "saved" ? s.sudoMode : "ask",
+      // Una copia de una versión anterior no trae el campo: no es lo mismo que «directo» (ver serverToSave).
+      jumpId: "jumpId" in s ? str(s.jumpId) : undefined,
     }));
   const projects: Project[] = arr("projects")
     .filter((p) => str(p.id) && str(p.name))
@@ -118,6 +121,12 @@ const sameServer = (a: ServerProfile, b: ServerProfile) =>
   a.color === b.color &&
   (a.tmux ?? null) === (b.tmux ?? null);
 
+/** ¿Son la misma máquina y usuario? (el mismo host por otro intermedio es otra máquina). */
+function sameAccount(r: ServerProfile, remote: readonly ServerProfile[], l: ServerProfile, local: readonly ServerProfile[]): boolean {
+  if (serverKey(l) !== serverKey(r)) return false;
+  return r.jumpId === undefined || machineRoute(r, remote) === machineRoute(l, local);
+}
+
 export function planImport(
   remote: SyncPayload,
   local: { servers: ServerProfile[]; projects: Project[]; snippets: Snippet[] },
@@ -125,10 +134,14 @@ export function planImport(
   const serverMap: Record<string, string> = {};
   const servers = remote.servers.map((r): PlanItem<ServerProfile> => {
     const l =
-      local.servers.find((x) => x.id === r.id) ?? local.servers.find((x) => serverKey(x) === serverKey(r)) ?? null;
+      local.servers.find((x) => x.id === r.id) ?? local.servers.find((x) => sameAccount(r, remote.servers, x, local.servers)) ?? null;
     serverMap[r.id] = l?.id ?? r.id;
     return { remote: r, local: l, state: !l ? "new" : sameServer(l, r) ? "same" : "changed" };
   });
+  // Con todos los ids ya emparejados: ¿pasa por el mismo servidor?
+  for (const i of servers) {
+    if (i.local && i.state === "same" && (i.local.jumpId ?? null) !== mappedJump(i, serverMap)) i.state = "changed";
+  }
 
   const projectMap: Record<string, string> = {};
   const projects = remote.projects.map((r): PlanItem<Project> => {
@@ -174,9 +187,15 @@ export function countStates<T>(items: PlanItem<T>[]): Record<ItemState, number> 
   return c;
 }
 
+/** Intermedio con el id que tiene en este equipo. Si la copia no lo trae (versión anterior), el que ya hay. */
+function mappedJump(i: PlanItem<ServerProfile>, serverMap: Record<string, string>): string | null {
+  if (i.remote.jumpId === undefined) return i.local?.jumpId ?? null;
+  return i.remote.jumpId ? (serverMap[i.remote.jumpId] ?? i.remote.jumpId) : null;
+}
+
 /** Servidor a guardar (conserva el id local si ya existía). */
-export function serverToSave(i: PlanItem<ServerProfile>): ServerProfile {
-  return { ...i.remote, id: i.local?.id ?? i.remote.id };
+export function serverToSave(i: PlanItem<ServerProfile>, plan: ImportPlan): ServerProfile {
+  return { ...i.remote, id: i.local?.id ?? i.remote.id, jumpId: mappedJump(i, plan.serverMap) };
 }
 
 /** Proyecto a guardar con ids de servidores traducidos y filtrados a los que existen. */

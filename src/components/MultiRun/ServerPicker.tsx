@@ -2,11 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import type { Project, ServerProfile } from "../../api/types";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { useTabs } from "../../stores/tabs";
 
 export function userHost(s: ServerProfile): string {
-  return `${s.username}@${s.host}${s.port !== 22 ? `:${s.port}` : ""}`;
+  const via = viaSuffix(s, useProfiles.getState().servers);
+  return `${s.username}@${s.host}${s.port !== 22 ? `:${s.port}` : ""}${via}`;
 }
 
 function matches(s: ServerProfile, q: string) {

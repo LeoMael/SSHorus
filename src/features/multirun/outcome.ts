@@ -17,6 +17,12 @@ function errKind(e: unknown): string | null {
   return null;
 }
 
+function errHop(e: unknown): { name: string; dest: boolean } | null {
+  const hop = e && typeof e === "object" && "hop" in e ? (e as { hop: unknown }).hop : null;
+  if (!hop || typeof hop !== "object" || !("name" in hop) || !("dest" in hop)) return null;
+  return { name: String(hop.name), dest: hop.dest === true };
+}
+
 export function errText(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (typeof e === "string") return e;
@@ -26,6 +32,16 @@ export function errText(e: unknown): string {
 
 /** Traduce un error de conexión sin interacción a "requiere atención" o a error definitivo. */
 export function classifyConnectError(e: unknown, auth: TargetInput["auth"]): ConnectFailure {
+  const hop = errHop(e);
+  if (!hop) return classify(e, auth);
+  // El método de entrada de un intermedio no es el de este servidor; si su contraseña guardada ya no vale,
+  // el motor ya lo dice como NeedsPassword.
+  const r = classify(e, hop.dest ? auth : "agent");
+  const where = hop.dest ? "" : `Servidor intermedio «${hop.name}»: `;
+  return r.attention ? { attention: r.attention, message: `${where}${r.message}` } : { attention: null, message: errText(e) };
+}
+
+function classify(e: unknown, auth: TargetInput["auth"]): ConnectFailure {
   switch (errKind(e)) {
     case "NeedsPassword":
       return { attention: "password", message: "Falta la contraseña (no está guardada)" };

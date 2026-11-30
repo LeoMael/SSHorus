@@ -45,6 +45,7 @@ pub(super) fn srv(name: &str, host: &str, port: u16, user: &str, key: Option<&st
         color: None,
         tmux: None,
         sudo_mode: Default::default(),
+        jump_id: None,
     }
 }
 

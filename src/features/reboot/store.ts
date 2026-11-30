@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { errorMessage } from "../../api/core";
 import { snippets } from "../../api/snippets";
 import { ssh } from "../../api/ssh";
+import { machineRoute } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { useTabs, type SessionTab } from "../../stores/tabs";
 import { toast } from "../../stores/toasts";
@@ -16,7 +17,7 @@ import { execWithSudo, sudoFailureText, sudoRunError } from "../sudoRun";
 import { parseStatus, rebootAccess, rebootCommand, rebootSent, statusScript, type ServerStatus } from "./commands";
 import { confirmReboot } from "./confirm";
 import { dropRebootJob, syncRebootJob } from "./job";
-import { isActive, newRun, REBOOT_WAIT_SECS, rebootStep, serverKey, stillPending, type RebootEvent, type RebootRun } from "./progress";
+import { isActive, newRun, REBOOT_WAIT_SECS, rebootStep, stillPending, type RebootEvent, type RebootRun } from "./progress";
 
 export const useReboots = create<{ runs: Record<string, RebootRun> }>(() => ({ runs: {} }));
 
@@ -32,10 +33,11 @@ export function onRebootDone(cb: (run: RebootRun) => void): () => void {
   return () => doneListeners.delete(cb);
 }
 
-/** Servidor (host:puerto) de un perfil; el id del perfil si ya no existe. */
+/** Servidor (host, puerto e intermedios) de un perfil; el id del perfil si ya no existe. */
 export function keyOfProfile(profileId: string): string {
-  const p = useProfiles.getState().getServer(profileId);
-  return p ? serverKey(p) : profileId;
+  const { getServer, servers } = useProfiles.getState();
+  const p = getServer(profileId);
+  return p ? machineRoute(p, servers) : profileId;
 }
 
 /** Pestañas abiertas de ese servidor (todas sus cuentas). */

@@ -18,8 +18,9 @@ interface ProfilesState {
   deleteServer: (id: string) => Promise<boolean>;
   /** Copia el servidor (y sus contraseñas guardadas: conexión y sudo). */
   duplicateServer: (id: string) => Promise<ServerProfile | null>;
-  /** Guarda varios servidores nuevos (p. ej. importados de ~/.ssh/config). Devuelve cuántos se guardaron. */
-  importServers: (list: ServerProfile[]) => Promise<number>;
+  /** Guarda varios servidores nuevos (p. ej. importados de ~/.ssh/config), en orden. Devuelve cuántos se
+   * guardaron. `jumpOf`: posición en la lista (anterior) de su servidor intermedio, si también es nuevo. */
+  importServers: (list: ServerProfile[], jumpOf?: readonly (number | null)[]) => Promise<number>;
   saveProject: (project: Project) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
   addServerToProject: (projectId: string, serverId: string) => Promise<boolean>;
@@ -147,11 +148,18 @@ export const useProfiles = create<ProfilesState>((set, get) => ({
     return copy;
   },
 
-  importServers: async (list) => {
+  importServers: async (list, jumpOf = []) => {
     let n = 0;
-    for (const srv of list) {
+    const ids: (string | null)[] = [];
+    for (const [i, srv] of list.entries()) {
+      const hop = jumpOf[i] ?? null;
+      const jumpId = hop === null ? srv.jumpId : ids[hop];
+      ids.push(null);
       try {
-        const saved = await profiles.saveServer({ ...srv, id: "" });
+        // Sin su intermedio conectaría directo: mejor no importarlo.
+        if (hop !== null && !jumpId) throw new Error("No se pudo importar el servidor por el que pasa");
+        const saved = await profiles.saveServer({ ...srv, id: "", jumpId });
+        ids[i] = saved.id;
         set((s) => ({ servers: upsert(s.servers, saved) }));
         n++;
       } catch (e) {

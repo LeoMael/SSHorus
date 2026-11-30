@@ -42,6 +42,7 @@ pub async fn ssh_config_alias_info(
         color: None,
         tmux: None,
         sudo_mode: Default::default(),
+        jump_id: None,
     };
     blocking(move || alias_info(&SshEnv::user()?, &servers, draft, alias.as_deref())).await
 }

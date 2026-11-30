@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ServerProfile } from "../../api/types";
 import { groupByMachine, machineRowKey, type MachineNode } from "../../features/sidebar/machineGroups";
 import { validateMachineName } from "../../features/sidebar/machineNames";
+import { useProfiles } from "../../stores/profiles";
 import { promptDialog } from "../ui/dialogs";
 import { bestTabState, serverRowKey } from "./sidebarLogic";
 import { ServerRow, type RowApi } from "./SidebarRows";
@@ -22,7 +23,8 @@ interface ItemsProps {
 export function ServerItems({ api, servers, projectId, q }: ItemsProps) {
   const { sudoOf } = api;
   const names = api.machineNames.names;
-  const items = useMemo(() => groupByMachine(servers, (s) => sudoOf.get(s.id) ?? null, names), [servers, sudoOf, names]);
+  const all = useProfiles((s) => s.servers);
+  const items = useMemo(() => groupByMachine(servers, (s) => sudoOf.get(s.id) ?? null, names, all), [servers, sudoOf, names, all]);
   return items.map((it) =>
     it.kind === "server" ? (
       <ServerRow key={serverRowKey(it.account.server.id, projectId)} api={api} s={it.account.server} projectId={projectId} />

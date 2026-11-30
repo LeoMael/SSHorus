@@ -7,7 +7,7 @@ use std::process::Command;
 
 use super::testutil::*;
 use super::*;
-use crate::types::HostKeyInfo;
+use crate::types::{AuthMethod, HostKeyInfo};
 
 /// Carpeta temporal que se borra al terminar.
 struct TmpDir(PathBuf);
@@ -474,7 +474,7 @@ async fn test_connection_port_closed() {
         l.local_addr().unwrap().port()
     };
     let cancel = tokio_util::sync::CancellationToken::new();
-    let r = test_connection(&local_profile(port), pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &local_profile(port), pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
     match r {
         Err(AppError::Network(m)) => assert!(m.contains("rechazó"), "{m}"),
         other => panic!("se esperaba Network, llegó {other:?}"),
@@ -487,6 +487,7 @@ async fn test_connection_times_out() {
     let cancel = tokio_util::sync::CancellationToken::new();
     let t0 = std::time::Instant::now();
     let r = test_connection(
+        &[],
         &local_profile(port),
         pw("x"),
         HostKeyPolicy::AcceptAny,
@@ -511,7 +512,7 @@ async fn test_connection_can_be_canceled() {
         c.cancel();
     });
     let t0 = std::time::Instant::now();
-    let r = test_connection(&local_profile(port), pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &local_profile(port), pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
     assert!(matches!(r, Err(AppError::Canceled)), "{r:?}");
     assert!(t0.elapsed() < Duration::from_secs(3));
 }
@@ -521,11 +522,11 @@ async fn test_connection_requires_host_and_user() {
     let cancel = tokio_util::sync::CancellationToken::new();
     let mut p = local_profile(22);
     p.host = "  ".into();
-    let r = test_connection(&p, pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &p, pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
     assert!(matches!(r, Err(AppError::Invalid(_))), "{r:?}");
     let mut p = local_profile(22);
     p.username = String::new();
-    let r = test_connection(&p, pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &p, pw("x"), HostKeyPolicy::AcceptAny, TEST_TIMEOUT, &cancel).await;
     assert!(matches!(r, Err(AppError::Invalid(_))), "{r:?}");
 }
 
@@ -548,17 +549,17 @@ async fn test_connection_against_test_server() {
     let cancel = tokio_util::sync::CancellationToken::new();
     // Huella desconocida: no se acepta sola.
     let policy = HostKeyPolicy::KnownHosts(tmp.kh());
-    let r = test_connection(&test_profile(), pw(TEST_PASSWORD), policy, TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &test_profile(), pw(TEST_PASSWORD), policy, TEST_TIMEOUT, &cancel).await;
     assert!(matches!(r, Err(AppError::HostKeyUnknown(_))), "{r:?}");
     let kh = trusted_kh(&tmp).await;
     let policy = || HostKeyPolicy::KnownHosts(kh.clone());
     // Todo correcto.
-    let r = test_connection(&test_profile(), pw(TEST_PASSWORD), policy(), TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &test_profile(), pw(TEST_PASSWORD), policy(), TEST_TIMEOUT, &cancel).await;
     assert_eq!(r.unwrap().skipped, None);
     // Contraseña incorrecta.
-    let r = test_connection(&test_profile(), pw("mala"), policy(), TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &test_profile(), pw("mala"), policy(), TEST_TIMEOUT, &cancel).await;
     assert!(matches!(r, Err(AppError::AuthFailed(_))), "{r:?}");
     // Sin contraseña: solo red y huella.
-    let r = test_connection(&test_profile(), Credentials::default(), policy(), TEST_TIMEOUT, &cancel).await;
+    let r = test_connection(&[], &test_profile(), Credentials::default(), policy(), TEST_TIMEOUT, &cancel).await;
     assert_eq!(r.unwrap().skipped, Some(AuthSkipped::Password));
 }

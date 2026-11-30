@@ -1,5 +1,6 @@
 // Selector de un servidor guardado (GitHub, llaves SSH…). value = ServerProfile.id.
 import { useEffect } from "react";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 
 export function ServerSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
@@ -14,7 +15,7 @@ export function ServerSelect({ value, onChange }: { value: string; onChange: (id
       <option value="">Elige un servidor…</option>
       {servers.map((s) => (
         <option key={s.id} value={s.id}>
-          {s.name} ({s.username}@{s.host})
+          {s.name} ({s.username}@{s.host}{viaSuffix(s, servers)})
         </option>
       ))}
     </select>

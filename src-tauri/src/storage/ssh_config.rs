@@ -7,6 +7,7 @@
 //!   no pisa nuestros valores y las opciones globales del principio siguen siendo globales).
 //! - **Importar**: lee los `Host` concretos (con `Include`), resuelve sus opciones como OpenSSH
 //!   (gana el primer valor; también aplican `Host *`, comodines y opciones globales) y devuelve candidatos.
+//!   `ProxyJump` se lee y se escribe (`proxy_jump.rs`, `export.rs`); `ProxyCommand`, no.
 //!
 //! Las rutas se inyectan con [`SshEnv`] para poder probarlo con archivos temporales.
 
@@ -22,14 +23,17 @@ mod export;
 mod import;
 pub mod key_hosts;
 mod parse;
+mod proxy_jump;
 mod scan;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod conflicts_tests;
+#[cfg(test)]
+mod proxy_jump_tests;
 
 pub use alias::{assign_aliases_with, load_overrides, AliasOverrides};
-pub use export::export_with;
+pub use export::{export_with, jump_alias};
 pub use import::import;
 pub use parse::split_line;
 // `key_hosts` reutiliza el lector de `parse`.

@@ -17,6 +17,23 @@ pub struct HostKeyInfo {
     pub key_openssh: String,
 }
 
+/// En qué servidor de la cadena falló una conexión que pasa por intermedios.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HopRef {
+    pub profile_id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    /// Posición en la cadena (0 = el primero al que se entra).
+    pub index: usize,
+    /// Es el destino, no un intermedio.
+    pub dest: bool,
+    /// Falló ya con la cadena abierta hasta él: en los anteriores se entró bien (y sus códigos 2FA se usaron).
+    /// false = faltaba algo antes de abrir nada.
+    pub opened: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
@@ -28,6 +45,13 @@ pub struct SessionInfo {
     pub username: String,
     /// Unix ms
     pub connected_at: u64,
+    /// Máquina y camino («host:puerto» y, si hay intermedios, «<host:puerto» de cada uno): el mismo
+    /// host:puerto por saltos distintos puede ser otra máquina (ver `ssh::jump::route_key`).
+    #[serde(default)]
+    pub route: String,
+    /// Nombres de los servidores intermedios («Bastión» o «A → B»). None = conexión directa.
+    #[serde(default)]
+    pub via: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

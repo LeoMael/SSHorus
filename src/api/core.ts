@@ -1,15 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ApiErrorKind, ApiErrorPayload, HostKeyInfo } from "./types";
+import type { ApiErrorKind, ApiErrorPayload, HopRef, HostKeyInfo } from "./types";
 
 /** Error normalizado de cualquier comando del motor. */
 export class ApiError extends Error {
   kind: ApiErrorKind;
   hostKey: HostKeyInfo | null;
+  /** En qué servidor de la cadena falló (solo conexiones con intermedios). */
+  hop: HopRef | null;
+  /** El mensaje sin decir en qué salto (igual que `message` en una conexión directa). */
+  detail: string;
   constructor(p: ApiErrorPayload) {
     super(p.message);
     this.name = "ApiError";
     this.kind = p.kind;
     this.hostKey = p.hostKey;
+    this.hop = p.hop ?? null;
+    this.detail = p.detail ?? p.message;
   }
 }
 

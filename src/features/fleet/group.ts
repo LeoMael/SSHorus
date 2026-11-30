@@ -1,12 +1,15 @@
-// Panel de VPS: agrupa los servidores guardados por máquina (mismo host y puerto = un VPS) y los ordena
+// Panel de VPS: agrupa los servidores guardados por máquina (mismo host, puerto e intermedios = un VPS) y los ordena
 // por proyecto o por IP. Funciones puras (sin React ni Tauri).
 import type { Project, ServerProfile } from "../../api/types";
+import { machineRoute, viaLabel } from "../../lib/jumps";
 
 export interface Vps {
-  /** "host:puerto" en minúsculas (identifica el VPS). */
+  /** "host:puerto" en minúsculas y, si los hay, sus intermedios (identifica el VPS). */
   key: string;
   host: string;
   port: number;
+  /** «Bastión» o «A → B» si se llega por intermedios. */
+  via: string | null;
   /** El nombre común de sus servidores guardados o, si no lo hay, el host. */
   name: string;
   /** Usuarios guardados de este VPS (en el orden de la lista de servidores). */
@@ -25,10 +28,6 @@ export interface FleetSection {
   vps: Vps[];
 }
 
-export function vpsKey(host: string, port: number): string {
-  return `${host.trim().toLowerCase()}:${port}`;
-}
-
 /** Palabras iniciales que comparten todos los nombres («web prod» y «web dev» → «web»). */
 function commonName(names: string[]): string | null {
   const uniq = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
@@ -45,15 +44,15 @@ function commonName(names: string[]): string | null {
   return joined.length >= 3 ? joined : null;
 }
 
-/** Un VPS por cada host+puerto distinto. */
+/** Un VPS por cada host, puerto y camino distintos. `servers`: todos los guardados (entre ellos se buscan los intermedios). */
 export function groupVps(servers: readonly ServerProfile[], projects: readonly Project[]): Vps[] {
   const byKey = new Map<string, Vps>();
   for (const s of servers) {
     if (!s.host.trim()) continue;
-    const key = vpsKey(s.host, s.port);
+    const key = machineRoute(s, servers);
     let v = byKey.get(key);
     if (!v) {
-      v = { key, host: s.host.trim(), port: s.port, name: "", profiles: [], projectIds: [] };
+      v = { key, host: s.host.trim(), port: s.port, via: viaLabel(s, servers), name: "", profiles: [], projectIds: [] };
       byKey.set(key, v);
     }
     v.profiles.push(s);

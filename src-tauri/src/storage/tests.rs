@@ -36,6 +36,7 @@ fn server(name: &str) -> ServerProfile {
         color: None,
         tmux: None,
         sudo_mode: Default::default(),
+        jump_id: None,
     }
 }
 
@@ -269,4 +270,50 @@ fn duplicate_server_unique_name_and_projects() {
     let reloaded = ProfileStore::load_from(t.file("profiles.json"));
     assert_eq!(reloaded.data().servers.len(), 4);
     assert!(matches!(store.duplicate_server("nope"), Err(AppError::NotFound(_))));
+}
+
+#[test]
+fn jump_is_validated_on_save_and_kept_when_the_hop_is_deleted() {
+    let t = TempDir::new();
+    let path = t.file("cfg/profiles.json");
+    let store = ProfileStore::load_from(&path);
+    let bastion = store.save_server(server("bastion")).unwrap();
+    let inner = store.save_server(ServerProfile { jump_id: Some(bastion.id.clone()), ..server("interno") }).unwrap();
+    assert_eq!(inner.jump_id.as_deref(), Some(bastion.id.as_str()));
+
+    // Ni él mismo ni nada que forme círculo; si falla, no cambia nada.
+    let me = ServerProfile { jump_id: Some(bastion.id.clone()), ..bastion.clone() };
+    assert!(matches!(store.save_server(me), Err(AppError::Invalid(m)) if m.contains("círculo")));
+    let back = ServerProfile { jump_id: Some(inner.id.clone()), ..bastion.clone() };
+    assert!(matches!(store.save_server(back), Err(AppError::Invalid(m)) if m.contains("círculo")));
+    assert_eq!(store.get_server(&bastion.id).unwrap().jump_id, None);
+
+    // Vacío = directo. Uno que aún no existe se puede guardar (llega después en una copia).
+    let blank = store.save_server(ServerProfile { jump_id: Some("  ".into()), ..server("x") }).unwrap();
+    assert_eq!(blank.jump_id, None);
+    store.save_server(ServerProfile { jump_id: Some("despues".into()), ..server("y") }).unwrap();
+
+    // Borrar el intermedio no convierte al otro en una conexión directa, tampoco al recargar.
+    store.delete_server(&bastion.id).unwrap();
+    let store = ProfileStore::load_from(&path);
+    let left = store.get_server(&inner.id).unwrap();
+    assert_eq!(left.jump_id.as_deref(), Some(bastion.id.as_str()));
+    let e = crate::ssh::jump::resolve(&left, &store.data().servers);
+    assert!(matches!(e, Err(AppError::Invalid(m)) if m.contains("ya no existe")));
+}
+
+#[test]
+fn profiles_without_the_jump_field_still_load() {
+    let old: ServerProfile = serde_json::from_value(serde_json::json!({
+        "id": "s2", "name": "a", "host": "h", "port": 22, "username": "u", "auth": "password",
+        "keyPath": null, "defaultPath": null, "color": null
+    }))
+    .unwrap();
+    assert_eq!(old.jump_id, None);
+    // Y un campo que esta versión no conoce no rompe la lectura (lo que haría una versión anterior con `jumpId`).
+    let newer: Result<ServerProfile, _> = serde_json::from_value(serde_json::json!({
+        "id": "s2", "name": "a", "host": "h", "port": 22, "username": "u", "auth": "password",
+        "keyPath": null, "defaultPath": null, "color": null, "campoFuturo": "x"
+    }));
+    assert!(newer.is_ok());
 }

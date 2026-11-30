@@ -35,7 +35,7 @@ export function withMachineName(names: MachineNames, key: string, name: string, 
 }
 
 /** La búsqueda de la barra también encuentra las cuentas por el nombre propio de su máquina. */
-export function matchesMachineName(s: Pick<ServerProfile, "id" | "host" | "port">, names: MachineNames, q: string): boolean {
-  const name = names[machineKey(s)];
+export function matchesMachineName(s: ServerProfile, names: MachineNames, q: string, all: readonly ServerProfile[]): boolean {
+  const name = names[machineKey(s, all)];
   return !!name && name.toLowerCase().includes(q);
 }

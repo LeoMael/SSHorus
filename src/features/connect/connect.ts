@@ -6,6 +6,7 @@ import { useProfiles } from "../../stores/profiles";
 import { useTabs, type SessionTab } from "../../stores/tabs";
 import { toast } from "../../stores/toasts";
 import { askOtp, askPassphrase, askPassword, confirmHostKey } from "./ConnectDialogs";
+import { HopDialogs } from "./hops";
 import { reconnectTab } from "./tabLifecycle";
 
 /** Límite de vueltas para no quedar en bucle si el motor repite siempre el mismo error. */
@@ -31,13 +32,14 @@ export async function connectToServer(
   let otp: string | undefined;
   /** Pregunta del servidor para el código (se repite si hay que volver a pedirlo). */
   let otpPrompt: string | null = null;
+  const hops = new HopDialogs(profile);
 
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
+    for (let step = 0; step < hops.steps(MAX_STEPS); step++) {
       const sentOtp = otp;
       otp = undefined;
       try {
-        const info = await ssh.connect(profile.id, { password, passphrase, otp: sentOtp, saveSecret });
+        const info = await ssh.connect(profile.id, { password, passphrase, otp: sentOtp, saveSecret, hops: hops.secrets() });
         useTabs.getState().openSession(info, {
           color: profile.color,
           initialPath: opts.initialPath ?? profile.defaultPath,
@@ -49,9 +51,19 @@ export async function connectToServer(
           toast.error(`No se pudo conectar a ${profile.name}`, e);
           return false;
         }
+        const hopStep = await hops.answer(e);
+        if (hopStep?.kind === "retry") {
+          otp = sentOtp; // el código del destino no se llegó a mandar
+          continue;
+        }
+        if (hopStep?.kind === "cancel") return false;
+        if (hopStep?.kind === "fail") {
+          toast.error(`No se pudo conectar a ${profile.name}`, hopStep.message);
+          return false;
+        }
         switch (e.kind) {
           case "NeedsOtp": {
-            otpPrompt = e.message || otpPrompt;
+            otpPrompt = e.detail || otpPrompt;
             const code = await askOtp(profile, otpPrompt, sentOtp !== undefined ? "Código incorrecto" : null);
             if (code === null) return false;
             otp = code;
@@ -95,7 +107,7 @@ export async function connectToServer(
               toast.error(`No se pudo verificar la huella de ${profile.name}`, e);
               return false;
             }
-            const trust = await confirmHostKey(e.hostKey, e.kind === "HostKeyChanged");
+            const trust = await confirmHostKey(e.hostKey, e.kind === "HostKeyChanged", e.hop);
             if (!trust) return false;
             try {
               await ssh.trustHost(e.hostKey.host, e.hostKey.port, e.hostKey.keyOpenssh);

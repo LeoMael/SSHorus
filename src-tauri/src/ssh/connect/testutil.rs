@@ -27,6 +27,7 @@ pub fn test_profile() -> ServerProfile {
         color: None,
         tmux: None,
         sudo_mode: Default::default(),
+        jump_id: None,
     }
 }
 

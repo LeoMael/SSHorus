@@ -203,7 +203,7 @@ function Pull({ cfg, onDone }: { cfg: GhConfig | null; onDone: () => void }) {
     if (!ok) return;
     setBusy(true);
     let done = 0;
-    for (const i of plan.servers) if (want(i) && (await saveServer(serverToSave(i)))) done++;
+    for (const i of plan.servers) if (want(i) && (await saveServer(serverToSave(i, plan)))) done++;
     const known = new Set(useProfiles.getState().servers.map((s) => s.id));
     for (const i of plan.projects) if (want(i) && (await saveProject(projectToSave(i, plan, known)))) done++;
     const knownProjects = new Set(useProfiles.getState().projects.map((p) => p.id));

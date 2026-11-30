@@ -45,6 +45,8 @@ async function probeLogin(profileId: string): Promise<LoginCheck> {
     await ssh.testConnection(newExecId(), profile, { useSavedSecret: true });
     return "ok";
   } catch (e) {
+    // Un fallo en un intermedio no dice nada de este servidor.
+    if (isApiError(e) && e.hop && !e.hop.dest) return "unclear";
     return loginCheck(isApiError(e) ? e.kind : "Unknown");
   }
 }

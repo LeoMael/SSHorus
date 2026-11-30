@@ -1,7 +1,7 @@
 // Barra lateral (funciones puras): cuentas guardadas del mismo servidor (mismo host y puerto) agrupadas
 // bajo un nodo plegable, con las que administran (sudo o root) primero.
 import type { ServerProfile } from "../../api/types";
-import { vpsKey } from "../fleet/group";
+import { machineRoute, viaSuffix } from "../../lib/jumps";
 import type { AccountAdmin } from "../privileges";
 
 /** Marca de administración que se ve en la fila. */
@@ -15,20 +15,21 @@ export interface Account {
 /** Servidor con varias cuentas guardadas. */
 export interface MachineNode {
   kind: "machine";
-  /** "host:puerto" en minúsculas (como el panel de VPS). */
+  /** "host:puerto" en minúsculas y, si los hay, sus intermedios (como el panel de VPS). */
   key: string;
   /** Lo que se ve: el nombre propio que le puso el usuario o, si no tiene, `host`. */
   label: string;
-  /** Nombre automático: el host y, si no es el 22, el puerto. */
+  /** Nombre automático: el host, el puerto si no es el 22 y por dónde se pasa. */
   host: string;
   accounts: Account[];
 }
 
 export type ServerTreeItem = MachineNode | { kind: "server"; account: Account };
 
-/** Máquina de un servidor guardado: mismo host (sin distinguir mayúsculas) y puerto. Sin host, ninguna. */
-export function machineKey(s: Pick<ServerProfile, "id" | "host" | "port">): string {
-  return s.host.trim() ? vpsKey(s.host, s.port) : `id:${s.id}`;
+/** Máquina de un servidor guardado: mismo host (sin distinguir mayúsculas), puerto e intermedios (entre
+ *  `all`, todos los guardados). Sin host, ninguna. */
+export function machineKey(s: Pick<ServerProfile, "id" | "host" | "port" | "jumpId">, all: readonly ServerProfile[]): string {
+  return s.host.trim() ? machineRoute(s, all) : `id:${s.id}`;
 }
 
 /** Clave de la fila (y del plegado) de una máquina, dentro de un proyecto o en «Servidores». */
@@ -76,26 +77,28 @@ export function compareAccounts(a: Account, b: Account): number {
   );
 }
 
-/** «host» o «host:puerto». */
-function machineLabel(s: ServerProfile): string {
+/** «host» o «host:puerto», y « · vía X» si se pasa por intermedios. */
+function machineLabel(s: ServerProfile, all: readonly ServerProfile[]): string {
   const host = s.host.trim();
-  return s.port && s.port !== 22 ? `${host}:${s.port}` : host;
+  return `${s.port && s.port !== 22 ? `${host}:${s.port}` : host}${viaSuffix(s, all)}`;
 }
 
 /**
  * Agrupa una lista de servidores por máquina. Una máquina con una sola cuenta queda como fila normal;
  * cada grupo sale donde estaba su primera cuenta (el resto de la lista no cambia de orden).
- * `names`: nombres propios por `machineKey` (ver machineNames.ts).
+ * `names`: nombres propios por `machineKey` (ver machineNames.ts). `all`: todos los guardados (la lista
+ * puede ser solo la de un proyecto y los intermedios estar fuera).
  */
 export function groupByMachine(
   servers: readonly ServerProfile[],
   sudoOf: (s: ServerProfile) => SudoBadge | null,
   names: Readonly<Record<string, string>> = {},
+  all: readonly ServerProfile[] = servers,
 ): ServerTreeItem[] {
   const byKey = new Map<string, Account[]>();
   const order: string[] = [];
   for (const s of servers) {
-    const key = machineKey(s);
+    const key = machineKey(s, all);
     let accounts = byKey.get(key);
     if (!accounts) {
       accounts = [];
@@ -107,7 +110,7 @@ export function groupByMachine(
   return order.map((key): ServerTreeItem => {
     const accounts = byKey.get(key) ?? [];
     if (accounts.length === 1) return { kind: "server", account: accounts[0] };
-    const host = machineLabel(accounts[0].server);
+    const host = machineLabel(accounts[0].server, all);
     return { kind: "machine", key, label: names[key] ?? host, host, accounts: [...accounts].sort(compareAccounts) };
   });
 }

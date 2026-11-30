@@ -12,6 +12,7 @@ import { confirmDialog } from "../../components/ui/dialogs";
 import { openSettingsAt } from "../../stores/settingsNav";
 import { tabCurrentPath } from "../../stores/sessionState";
 import type { TermHandle } from "../terminal";
+import { viaLabel } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { useSettings } from "../../stores/settings";
 import { useTabs } from "../../stores/tabs";
@@ -195,6 +196,7 @@ async function gatherContext(
       username: s.username,
       auth: s.auth,
       alias: aliasOf.get(s.id) ?? null,
+      via: viaLabel(s, servers),
       projects: projectsOf(s.id),
       connected: !!tab,
       privilege: priv && priv.level !== "unknown" ? priv.level : null,

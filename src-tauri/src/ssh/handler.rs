@@ -47,15 +47,18 @@ pub struct SharedState {
 pub struct ClientHandler {
     pub host: String,
     pub port: u16,
+    /// Máquina y camino (`jump::route_key`): distingue el mismo host:puerto por saltos distintos.
+    pub route: String,
     pub policy: HostKeyPolicy,
     pub shared: Arc<Mutex<SharedState>>,
 }
 
 impl ClientHandler {
-    pub fn new(host: &str, port: u16, policy: HostKeyPolicy) -> Self {
+    pub fn new(host: &str, port: u16, route: &str, policy: HostKeyPolicy) -> Self {
         Self {
             host: host.to_string(),
             port,
+            route: route.to_string(),
             policy,
             shared: Arc::new(Mutex::new(SharedState::default())),
         }
@@ -150,7 +153,7 @@ impl client::Handler for ClientHandler {
         reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        crate::tunnels::on_forwarded_tcpip(&self.host, self.port, channel, connected_port, reply);
+        crate::tunnels::on_forwarded_tcpip(&self.route, channel, connected_port, reply);
         Ok(())
     }
 

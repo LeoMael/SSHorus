@@ -53,11 +53,11 @@ export function Sidebar() {
   const q = query.trim().toLowerCase();
   const names = machineNames.names;
   const visibleProjects = useMemo(
-    () => filterProjects(projects, serverById, q, (s, qq) => matchesServer(s, qq) || matchesMachineName(s, names, qq)),
-    [projects, serverById, q, names],
+    () => filterProjects(projects, serverById, q, (s, qq) => matchesServer(s, qq) || matchesMachineName(s, names, qq, servers)),
+    [projects, serverById, servers, q, names],
   );
   const visibleServers = useMemo(
-    () => (q ? servers.filter((s) => matchesServer(s, q) || matchesMachineName(s, names, q)) : servers),
+    () => (q ? servers.filter((s) => matchesServer(s, q) || matchesMachineName(s, names, q, servers)) : servers),
     [servers, q, names],
   );
   const tree = useSidebarTree();
@@ -68,7 +68,7 @@ export function Sidebar() {
   const revealServer = (s: ServerProfile, projectId: string) => {
     const key = serverRowKey(s.id, projectId);
     if (projectId) toggleProject(projectId, true);
-    machines.toggle(machineRowKey(machineKey(s), projectId), true);
+    machines.toggle(machineRowKey(machineKey(s, useProfiles.getState().servers), projectId), true);
     if (q && !matchesServer(s, q)) setQuery("");
     tree.setSelected(key);
     tree.setReveal(key);

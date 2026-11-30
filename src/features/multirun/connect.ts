@@ -5,6 +5,7 @@ import { isApiError } from "../../api/core";
 import type { ServerProfile } from "../../api/types";
 import { toast } from "../../stores/toasts";
 import { askOtp, askPassphrase, askPassword, confirmHostKey } from "../connect/ConnectDialogs";
+import { HopDialogs } from "../connect/hops";
 
 const MAX_STEPS = 12;
 
@@ -18,18 +19,26 @@ export async function connectInBackground(profile: ServerProfile): Promise<strin
   let saveSecret: boolean | undefined;
   let otp: string | undefined;
   let otpPrompt: string | null = null;
+  const hops = new HopDialogs(profile);
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  for (let step = 0; step < hops.steps(MAX_STEPS); step++) {
     const sentOtp = otp;
     otp = undefined;
     try {
-      const info = await ssh.connect(profile.id, { password, passphrase, otp: sentOtp, saveSecret });
+      const info = await ssh.connect(profile.id, { password, passphrase, otp: sentOtp, saveSecret, hops: hops.secrets() });
       return info.id;
     } catch (e) {
       if (!isApiError(e)) throw e;
+      const hopStep = await hops.answer(e);
+      if (hopStep?.kind === "retry") {
+        otp = sentOtp; // el código del destino no se llegó a mandar
+        continue;
+      }
+      if (hopStep?.kind === "cancel") return null;
+      if (hopStep?.kind === "fail") throw new Error(hopStep.message, { cause: e });
       switch (e.kind) {
         case "NeedsOtp": {
-          otpPrompt = e.message || otpPrompt;
+          otpPrompt = e.detail || otpPrompt;
           const code = await askOtp(profile, otpPrompt, sentOtp !== undefined ? "Código incorrecto" : null);
           if (code === null) return null;
           otp = code;
@@ -68,7 +77,7 @@ export async function connectInBackground(profile: ServerProfile): Promise<strin
         case "HostKeyUnknown":
         case "HostKeyChanged": {
           if (!e.hostKey) throw e;
-          const trust = await confirmHostKey(e.hostKey, e.kind === "HostKeyChanged");
+          const trust = await confirmHostKey(e.hostKey, e.kind === "HostKeyChanged", e.hop);
           if (!trust) return null;
           try {
             await ssh.trustHost(e.hostKey.host, e.hostKey.port, e.hostKey.keyOpenssh);

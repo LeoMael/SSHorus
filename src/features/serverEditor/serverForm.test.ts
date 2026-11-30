@@ -8,6 +8,7 @@ import {
   hasErrors,
   initialConnKey,
   initialFields,
+  jumpError,
   pickAuth,
   secretToSave,
   sudoFormState,
@@ -58,7 +59,24 @@ eq(validateServerForm(f({ port: "70000" }), null).port, "Puerto entre 1 y 65535"
 eq(validateServerForm(f({ auth: "key" }), null).keyPath, "Elige la llave privada", "llave sin ruta");
 eq(validateServerForm(f({}), "Alias inválido").alias, "Alias inválido", "error del alias");
 const connErr = connectionErrors(validateServerForm(f({ port: "0" }), "Alias inválido"));
-eq(Object.keys(connErr), ["host", "port", "username", "keyPath"], "errores de conexión: las cuatro claves");
+eq(Object.keys(connErr), ["host", "port", "username", "keyPath", "jump"], "errores de conexión: las cinco claves");
+
+// «Pasar por»
+{
+  const server = (id: string, jumpId: string | null = null): ServerProfile => ({ ...saved, id, name: id, host: id, jumpId });
+  const all = [server("a"), server("b", "a")];
+  eq(jumpError(null, "a", all), null, "directo");
+  eq(jumpError("a", "", all), null, "uno guardado");
+  eq(jumpError("b", "a", all)?.includes("círculo"), true, "uno que pasa por él");
+  eq(jumpError("nadie", "", all), null, "borrado: se avisa, pero deja guardar (como el motor)");
+  // A → B → C, y C se borró: al editar A (p. ej. su nombre) se puede guardar.
+  eq(jumpError("b", "a2", [server("a2", "b"), server("b", "c")]), null, "el borrado está más adelante");
+  const fields = initialFields(server("c", "a"), "");
+  eq(fields.jumpId, "a", "se lee del perfil");
+  eq(buildServerProfile("c", fields, sudoFormState(fields, false, null)).jumpId, "a", "y se guarda");
+  eq(initialFields({ ...saved, jumpId: undefined }, "").jumpId, null, "perfil antiguo: directo");
+  eq(connectionChanged({ ...fields, jumpId: null }, false, initialConnKey(server("c", "a"))), true, "cambiarlo obliga a probar otra vez");
+}
 eq(hasErrors(connErr), true, "puerto malo impide probar");
 eq(hasErrors(connectionErrors(validateServerForm(f({}), "Alias inválido"))), false, "el alias no impide probar");
 

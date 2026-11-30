@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::error::{AppError, AppResult};
+use crate::ssh::jump;
 use crate::types::{AuthMethod, Bookmark, Project, ProfilesData, ServerProfile, Settings, SudoMode};
 
 /// Ejecuta trabajo de disco o llavero fuera del hilo asíncrono (no bloquea a Tokio).
@@ -127,11 +128,14 @@ impl ProfileStore {
                 // Id desconocido (p. ej. importado): lo conservamos.
                 d.servers.push(server.clone());
             }
+            jump::check_save(&server, &d.servers)?;
             Ok(server)
         })
     }
 
     /// Borra el servidor y sus referencias en proyectos. (El secreto lo borra el comando.)
+    /// Los que pasaban por él conservan su `jump_id`: al conectar dan un error claro (si se vaciara,
+    /// empezarían a conectar directo sin avisar).
     pub fn delete_server(&self, id: &str) -> AppResult<()> {
         self.mutate(|d| {
             let before = d.servers.len();
@@ -211,6 +215,7 @@ fn validate_server(mut s: ServerProfile) -> AppResult<ServerProfile> {
     s.key_path = clean_opt(s.key_path);
     s.default_path = clean_opt(s.default_path);
     s.color = clean_opt(s.color);
+    s.jump_id = clean_opt(s.jump_id);
 
     if s.name.is_empty() {
         return Err(AppError::Invalid("El nombre no puede estar vacío".into()));

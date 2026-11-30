@@ -1,6 +1,7 @@
 // Campos de arriba de la barra lateral: conexión rápida (usuario@host:puerto) y búsqueda.
 import { useState } from "react";
 import { Search, X, Zap } from "lucide-react";
+import type { ServerProfile } from "../../api/types";
 import { openOrFocusServer } from "../../features/connect/connect";
 import { useProfiles } from "../../stores/profiles";
 import { parseQuickConnect } from "./quickConnect";
@@ -17,7 +18,9 @@ function QuickConnect({ onConnected }: { onConnected: (serverId: string) => void
       return;
     }
     const st = useProfiles.getState();
-    let server = st.servers.find((s) => s.host === t.host && s.port === t.port && s.username === t.username) ?? null;
+    const same = st.servers.filter((s) => s.host === t.host && s.port === t.port && s.username === t.username);
+    // Mejor el que entra directo: con intermedios, ese host puede ser de otra red.
+    let server: ServerProfile | null = same.find((s) => !s.jumpId) ?? same[0] ?? null;
     if (!server) {
       server = await st.saveServer({
         id: "",

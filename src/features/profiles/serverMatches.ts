@@ -1,6 +1,7 @@
 // Hosts ya guardados en el editor de servidor (funciones puras): sugerencias para el campo Host
 // y aviso de servidor repetido.
 import type { ServerProfile } from "../../api/types";
+import { machineRoute } from "../../lib/jumps";
 
 /** Host comparable: sin espacios y en minúsculas (los nombres de host no distinguen mayúsculas). */
 export function normHost(h: string): string {
@@ -56,16 +57,19 @@ export function findMatches(
   host: string,
   port: number | string,
   username: string,
+  jumpId: string | null = null,
 ): ServerMatches {
   const h = normHost(host);
   if (!h) return { exact: null, sameHost: [] };
+  // El mismo host por otro intermedio puede ser otra máquina: no es repetido.
+  const route = machineRoute({ id: selfId, host, port: normPort(port), jumpId }, servers);
   const p = normPort(port);
   const u = username.trim();
   let exact: ServerProfile | null = null;
   const sameHost: ServerProfile[] = [];
   for (const s of servers) {
     if (s.id === selfId || normHost(s.host) !== h) continue;
-    if (!exact && u !== "" && s.username.trim() === u && normPort(s.port) === p) exact = s;
+    if (!exact && u !== "" && s.username.trim() === u && normPort(s.port) === p && machineRoute(s, servers) === route) exact = s;
     else sameHost.push(s);
   }
   return { exact, sameHost };

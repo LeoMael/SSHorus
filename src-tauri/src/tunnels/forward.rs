@@ -220,7 +220,7 @@ pub(super) async fn open_remote(
         Ok(Ok(p)) => p,
     };
     let bound = if port != 0 { port } else { got };
-    let key = RouteKey::new(&session.info.host, session.info.port, bound);
+    let key = RouteKey::new(&session.info.route, bound);
     remote::register(
         key.clone(),
         Route { dest_host: def.dest_host.clone(), dest_port: def.dest_port, stats, cancel },

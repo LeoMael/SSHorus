@@ -19,6 +19,8 @@ export interface ContextServer {
   auth: AuthMethod;
   /** Alias de ~/.ssh/config que lleva a este servidor (null = no exportado o desactualizado). */
   alias: string | null;
+  /** Servidores intermedios («Bastión» o «A → B»); null = directo. */
+  via?: string | null;
   /** Nombres de los proyectos en los que está. */
   projects: string[];
   /** Tiene una pestaña conectada ahora en SSHorus. */
@@ -95,6 +97,7 @@ function serverLine(s: ContextServer, input: ContextInput, direct: boolean): str
     if (s.alias) parts.push(`alias ssh \`${s.alias}\``);
     else parts.push("sin alias en ~/.ssh/config");
   }
+  if (s.via) parts.push(direct && s.alias ? "detrás de un servidor intermedio (el alias ya pasa por él)" : "detrás de un servidor intermedio: no se llega directo");
   if (options.includeProjects && s.projects.length > 0) parts.push(`proyecto ${s.projects.map(one).join(", ")}`);
   if (s.auth === "password") {
     parts.push(

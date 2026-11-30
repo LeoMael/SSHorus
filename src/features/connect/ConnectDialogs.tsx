@@ -1,11 +1,13 @@
 // Diálogos del flujo de conexión (contraseña, frase, código 2FA, huella) + editores de servidor/proyecto.
 // DUEÑO: agente Almacenamiento/Sidebar. App monta <ConnectDialogHost /> una vez.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { KeyRound, Lock, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { Modal } from "../../components/ui/Modal";
-import type { HostKeyInfo, ServerProfile } from "../../api/types";
+import type { HopRef, HostKeyInfo, ServerProfile } from "../../api/types";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
+import { HostKeyDialog } from "./HostKeyDialog";
 import "./ConnectDialogs.css";
 
 export interface SecretAnswer {
@@ -20,6 +22,7 @@ type Pending =
       seq: number;
       profile: ServerProfile;
       error: string | null;
+      note: string | null;
       resolve: (v: SecretAnswer | null) => void;
     }
   | {
@@ -28,9 +31,10 @@ type Pending =
       profile: ServerProfile;
       prompt: string | null;
       error: string | null;
+      note: string | null;
       resolve: (code: string | null) => void;
     }
-  | { kind: "hostkey"; changed: boolean; seq: number; hostKey: HostKeyInfo; resolve: (trust: boolean) => void };
+  | { kind: "hostkey"; changed: boolean; seq: number; hostKey: HostKeyInfo; hop: HopRef | null; resolve: (trust: boolean) => void };
 
 /** Cola de diálogos: si varias conexiones preguntan a la vez, se muestran de uno en uno. */
 const useConnectDialogs = create<{ queue: Pending[] }>(() => ({ queue: [] }));
@@ -50,14 +54,14 @@ function finish(p: Pending) {
   useConnectDialogs.setState((s) => ({ queue: s.queue.filter((x) => x.seq !== p.seq) }));
 }
 
-/** Pide la contraseña. null = cancelado. */
-export function askPassword(profile: ServerProfile, error: string | null = null): Promise<SecretAnswer | null> {
-  return new Promise((resolve) => ask({ kind: "secret", type: "password", profile, error, resolve }));
+/** Pide la contraseña. `note`: para qué se entra en él (servidor intermedio). null = cancelado. */
+export function askPassword(profile: ServerProfile, error: string | null = null, note: string | null = null): Promise<SecretAnswer | null> {
+  return new Promise((resolve) => ask({ kind: "secret", type: "password", profile, error, note, resolve }));
 }
 
 /** Pide la frase de la llave privada. null = cancelado. */
-export function askPassphrase(profile: ServerProfile, error: string | null = null): Promise<SecretAnswer | null> {
-  return new Promise((resolve) => ask({ kind: "secret", type: "passphrase", profile, error, resolve }));
+export function askPassphrase(profile: ServerProfile, error: string | null = null, note: string | null = null): Promise<SecretAnswer | null> {
+  return new Promise((resolve) => ask({ kind: "secret", type: "passphrase", profile, error, note, resolve }));
 }
 
 /** Pide el código de verificación (2FA). `prompt` = pregunta del servidor. null = cancelado. */
@@ -65,13 +69,14 @@ export function askOtp(
   profile: ServerProfile,
   prompt: string | null,
   error: string | null = null,
+  note: string | null = null,
 ): Promise<string | null> {
-  return new Promise((resolve) => ask({ kind: "otp", profile, prompt, error, resolve }));
+  return new Promise((resolve) => ask({ kind: "otp", profile, prompt, error, note, resolve }));
 }
 
-/** Pregunta si confiar en la huella del servidor (nueva o cambiada). */
-export function confirmHostKey(hostKey: HostKeyInfo, changed: boolean): Promise<boolean> {
-  return new Promise((resolve) => ask({ kind: "hostkey", changed, hostKey, resolve }));
+/** Pregunta si confiar en la huella del servidor (nueva o cambiada). `hop`: de qué salto es. */
+export function confirmHostKey(hostKey: HostKeyInfo, changed: boolean, hop: HopRef | null = null): Promise<boolean> {
+  return new Promise((resolve) => ask({ kind: "hostkey", changed, hostKey, hop, resolve }));
 }
 
 export function ConnectDialogHost() {
@@ -92,6 +97,7 @@ export function ConnectDialogHost() {
         kind={p.type}
         profile={p.profile}
         error={p.error}
+        note={p.note}
         onDone={(v) => {
           finish(p);
           p.resolve(v);
@@ -106,6 +112,7 @@ export function ConnectDialogHost() {
         profile={p.profile}
         prompt={p.prompt}
         error={p.error}
+        note={p.note}
         onDone={(v) => {
           finish(p);
           p.resolve(v);
@@ -118,6 +125,7 @@ export function ConnectDialogHost() {
       <HostKeyDialog
         key={p.seq}
         hostKey={p.hostKey}
+        hop={p.hop}
         changed={p.changed}
         onDone={(v) => {
           finish(p);
@@ -132,15 +140,37 @@ export function ConnectDialogHost() {
   return dialog;
 }
 
+/** A qué servidor se entra (y, si es un intermedio, para qué). */
+function Target({ profile, icon, note }: { profile: ServerProfile; icon: ReactNode; note: string | null }) {
+  return (
+    <>
+      <div className="cd-target">
+        {icon}
+        <div className="cd-target-text">
+          <strong>{profile.name}</strong>
+          <span className="mono">
+            {profile.username}@{profile.host}
+            {profile.port !== 22 ? `:${profile.port}` : ""}
+            {viaSuffix(profile, useProfiles.getState().servers)}
+          </span>
+        </div>
+      </div>
+      {note && <div className="dialog-message">{note}</div>}
+    </>
+  );
+}
+
 function SecretDialog({
   kind,
   profile,
   error,
+  note,
   onDone,
 }: {
   kind: "password" | "passphrase";
   profile: ServerProfile;
   error: string | null;
+  note: string | null;
   onDone: (v: SecretAnswer | null) => void;
 }) {
   const [value, setValue] = useState("");
@@ -173,16 +203,7 @@ function SecretDialog({
         </>
       }
     >
-      <div className="cd-target">
-        {isPw ? <Lock size={16} /> : <KeyRound size={16} />}
-        <div className="cd-target-text">
-          <strong>{profile.name}</strong>
-          <span className="mono">
-            {profile.username}@{profile.host}
-            {profile.port !== 22 ? `:${profile.port}` : ""}
-          </span>
-        </div>
-      </div>
+      <Target profile={profile} icon={isPw ? <Lock size={16} /> : <KeyRound size={16} />} note={note} />
       {!isPw && profile.keyPath && (
         <div className="dialog-message">
           La llave <span className="mono cd-inline">{profile.keyPath}</span> está protegida con una frase.
@@ -220,11 +241,13 @@ function OtpDialog({
   profile,
   prompt,
   error,
+  note,
   onDone,
 }: {
   profile: ServerProfile;
   prompt: string | null;
   error: string | null;
+  note: string | null;
   onDone: (code: string | null) => void;
 }) {
   const [value, setValue] = useState("");
@@ -254,16 +277,7 @@ function OtpDialog({
         </>
       }
     >
-      <div className="cd-target">
-        <ShieldCheck size={16} />
-        <div className="cd-target-text">
-          <strong>{profile.name}</strong>
-          <span className="mono">
-            {profile.username}@{profile.host}
-            {profile.port !== 22 ? `:${profile.port}` : ""}
-          </span>
-        </div>
-      </div>
+      <Target profile={profile} icon={<ShieldCheck size={16} />} note={note} />
       <div className="dialog-message">
         El servidor pide un segundo factor. Escribe el código de tu aplicación de autenticación.
       </div>
@@ -284,93 +298,6 @@ function OtpDialog({
         />
       </label>
       {error && <div className="field-error">{error}</div>}
-    </Modal>
-  );
-}
-
-function HostKeyDialog({
-  hostKey,
-  changed,
-  onDone,
-}: {
-  hostKey: HostKeyInfo;
-  changed: boolean;
-  onDone: (trust: boolean) => void;
-}) {
-  const where = hostKey.port === 22 ? hostKey.host : `${hostKey.host}:${hostKey.port}`;
-  const details = (
-    <dl className="cd-hostkey">
-      <dt>Servidor</dt>
-      <dd className="mono">{where}</dd>
-      <dt>Algoritmo</dt>
-      <dd className="mono">{hostKey.algorithm}</dd>
-      <dt>Huella</dt>
-      <dd className="mono cd-fingerprint">{hostKey.fingerprint}</dd>
-    </dl>
-  );
-
-  if (!changed) {
-    return (
-      <Modal
-        open
-        title="Servidor desconocido"
-        onClose={() => onDone(false)}
-        width={500}
-        className="cd-prompt"
-        footer={
-          <>
-            <button className="btn" onClick={() => onDone(false)}>
-              Cancelar
-            </button>
-            <button autoFocus className="btn btn-primary" onClick={() => onDone(true)}>
-              Confiar y conectar
-            </button>
-          </>
-        }
-      >
-        <div className="cd-banner cd-banner-info">
-          <ShieldQuestion size={20} />
-          <div>
-            Es la primera vez que te conectas a <strong>{where}</strong>. Comprueba que la huella coincide con la del
-            servidor antes de continuar.
-          </div>
-        </div>
-        {details}
-        <div className="cd-question">¿Confías en este servidor?</div>
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal
-      open
-      title="¡La huella del servidor cambió!"
-      onClose={() => onDone(false)}
-      width={520}
-      className="cd-prompt"
-      footer={
-        <>
-          <button className="btn btn-danger cd-secondary-danger" onClick={() => onDone(true)}>
-            Confiar en la nueva huella
-          </button>
-          <button autoFocus className="btn btn-primary" onClick={() => onDone(false)}>
-            Cancelar
-          </button>
-        </>
-      }
-    >
-      <div className="cd-banner cd-banner-danger">
-        <ShieldAlert size={22} />
-        <div>
-          <strong>Posible ataque.</strong> La identidad de <strong>{where}</strong> no coincide con la que tenías
-          guardada. Alguien podría estar suplantando al servidor para robar tus credenciales. También puede pasar si el
-          servidor se reinstaló o cambió sus llaves.
-        </div>
-      </div>
-      {details}
-      <div className="dialog-message">
-        Confírmalo con el administrador del servidor antes de aceptar. Si confías, la huella antigua se reemplazará.
-      </div>
     </Modal>
   );
 }

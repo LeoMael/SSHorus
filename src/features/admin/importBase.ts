@@ -1,6 +1,7 @@
 // «Añadir a SSHorus»: de qué servidor se copian host y puerto, y qué nombre lleva cada servidor nuevo.
 // Funciones puras (sin React ni Tauri).
 import type { ServerProfile, SessionInfo } from "../../api/types";
+import { viaLabel } from "../../lib/jumps";
 import { findExistingServer } from "./importUsers";
 
 export interface ImportBase {
@@ -9,12 +10,13 @@ export interface ImportBase {
   saved: boolean;
 }
 
-type SessionTarget = Pick<SessionInfo, "name" | "host" | "port" | "username">;
+type SessionTarget = Pick<SessionInfo, "name" | "host" | "port" | "username" | "via">;
 
 /**
  * Servidor de la pestaña: el guardado con su id; si no aparece (lista aún sin cargar, o se borró y se
  * volvió a crear), el guardado con el mismo host, puerto y usuario de la conexión; y si no hay ninguno,
- * uno sin guardar con los datos de la conexión. null = todavía no se sabe nada.
+ * uno sin guardar con los datos de la conexión. null = todavía no se sabe nada, o se entró por un
+ * intermedio y ya no se sabe cuál (uno sin él conectaría directo, quizá a otra máquina).
  */
 export function resolveImportBase(
   servers: readonly ServerProfile[],
@@ -24,8 +26,12 @@ export function resolveImportBase(
   const byId = profileId ? servers.find((s) => s.id === profileId) : undefined;
   if (byId) return { base: byId, saved: true };
   if (!session) return null;
-  const same = findExistingServer(servers, session.host, session.port, session.username);
+  const via = session.via ?? null;
+  const same = servers.find(
+    (s) => findExistingServer([s], session.host, session.port, session.username) && viaLabel(s, servers) === via,
+  );
   if (same) return { base: same, saved: true };
+  if (via) return null;
   return {
     base: {
       id: "",

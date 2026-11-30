@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::error::AppResult;
+use crate::ssh::jump;
 use crate::storage::ssh_config::{
-    assign_aliases_with, load_overrides, split_line, AliasOverrides, SshEnv, BEGIN_MARKER, END_MARKER,
+    assign_aliases_with, jump_alias, load_overrides, split_line, AliasOverrides, SshEnv, BEGIN_MARKER, END_MARKER,
 };
 use crate::types::ServerProfile;
 
@@ -25,6 +26,7 @@ struct HostEntry {
     hostname: Option<String>,
     user: Option<String>,
     port: Option<u16>,
+    proxy_jump: Option<String>,
 }
 
 /// Entradas `Host` del bloque de SSHorus (alias → datos). Vacío si no hay bloque.
@@ -53,12 +55,13 @@ fn parse_block(config: &str) -> HashMap<String, HostEntry> {
                     out.entry(a.clone()).or_default();
                 }
             }
-            "hostname" | "user" | "port" => {
+            "hostname" | "user" | "port" | "proxyjump" => {
                 let (Some(a), Some(v)) = (&current, args.first()) else { continue };
                 let e = out.entry(a.clone()).or_default();
                 match key.as_str() {
                     "hostname" => e.hostname = Some(v.clone()),
                     "user" => e.user = Some(v.clone()),
+                    "proxyjump" => e.proxy_jump = Some(v.clone()),
                     _ => e.port = v.parse().ok(),
                 }
             }
@@ -89,17 +92,25 @@ pub fn exported_aliases(config: &str, servers: &[ServerProfile], overrides: &Ali
         return Vec::new();
     }
     let aliases = assign_aliases_with(servers, overrides);
+    let fresh = |s: &ServerProfile| {
+        let alias = servers.iter().position(|x| x.id == s.id).and_then(|i| aliases.get(i))?;
+        let e = block.get(alias)?;
+        // El mismo intermedio que tiene ahora: si cambió desde la exportación, ese alias no lleva a él.
+        let jump = jump_alias(s, servers, &aliases).ok()?;
+        (e.proxy_jump.as_deref() == jump
+            && e.hostname.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&clean(&s.host)))
+            && e.user.as_deref() == Some(clean(&s.username).as_str())
+            && e.port.unwrap_or(22) == s.port)
+            .then(|| alias.clone())
+    };
     servers
         .iter()
-        .zip(aliases)
-        .filter(|(s, alias)| {
-            block.get(alias).is_some_and(|e| {
-                e.hostname.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&clean(&s.host)))
-                    && e.user.as_deref() == Some(clean(&s.username).as_str())
-                    && e.port.unwrap_or(22) == s.port
-            })
+        .filter_map(|s| {
+            // Y lo mismo cada salto: `ssh alias` pasa por los bloques exportados de toda la cadena.
+            let hops = jump::resolve(s, servers).ok()?;
+            let alias = fresh(s).filter(|_| hops.iter().all(|h| fresh(h).is_some()))?;
+            Some(ExportedAlias { server_id: s.id.clone(), alias })
         })
-        .map(|(s, alias)| ExportedAlias { server_id: s.id.clone(), alias })
         .collect()
 }
 
@@ -121,6 +132,7 @@ mod tests {
             color: None,
             tmux: None,
             sudo_mode: Default::default(),
+            jump_id: None,
         }
     }
 
@@ -142,6 +154,34 @@ mod tests {
                 ExportedAlias { server_id: "2".into(), alias: "db".into() },
             ]
         );
+    }
+
+    #[test]
+    fn el_intermedio_tiene_que_ser_el_mismo() {
+        let mut db = srv("2", "db", "db.lan", "root", 2222);
+        db.jump_id = Some("1".into());
+        let servers = vec![srv("1", "web", "10.0.0.1", "deploy", 22), db.clone()];
+        let got = exported_aliases(CONFIG, &servers, &AliasOverrides::new());
+        assert_eq!(got.len(), 1, "el bloque aún no tiene su ProxyJump: sería un acceso directo");
+        let with = CONFIG.replace("    User root\n", "    User root\n    ProxyJump web\n");
+        assert_eq!(exported_aliases(&with, &servers, &AliasOverrides::new()).len(), 2);
+        // Intermedio borrado: no hay alias.
+        assert!(exported_aliases(&with, &[db], &AliasOverrides::new()).is_empty());
+    }
+
+    /// El bloque es de antes de cambiar el host del bastión: `ssh db` pasaría por la máquina vieja.
+    #[test]
+    fn toda_la_cadena_tiene_que_estar_al_dia() {
+        let with = CONFIG.replace("    User root\n", "    User root\n    ProxyJump web\n");
+        let mut db = srv("2", "db", "db.lan", "root", 2222);
+        db.jump_id = Some("1".into());
+        let moved = srv("1", "web", "10.0.0.99", "deploy", 22);
+        assert!(exported_aliases(&with, &[moved, db.clone()], &AliasOverrides::new()).is_empty());
+        // Y si ahora el bastión pasa por otro, el bloque viejo llegaría directo a él.
+        let mut web = srv("1", "web", "10.0.0.1", "deploy", 22);
+        web.jump_id = Some("3".into());
+        let servers = [web, db, srv("3", "extra", "9.8.7.6", "yo", 22)];
+        assert!(exported_aliases(&with, &servers, &AliasOverrides::new()).is_empty());
     }
 
     #[test]

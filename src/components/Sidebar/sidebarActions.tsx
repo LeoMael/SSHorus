@@ -4,6 +4,7 @@ import { profiles as profilesApi } from "../../api/profiles";
 import { connectToServer, openOrFocusServer } from "../../features/connect/connect";
 import { serverAddress } from "../../features/profiles/serverMatches";
 import { checkSshAliasesBeforeExport } from "../../features/profiles/sshAliases";
+import { dependents } from "../../lib/jumps";
 import { SSH_CONFIG_LABEL } from "../../lib/platform";
 import { useProfiles } from "../../stores/profiles";
 import { toast } from "../../stores/toasts";
@@ -21,12 +22,23 @@ export function openOrFocus(s: ServerProfile) {
 }
 
 export async function deleteServer(s: ServerProfile) {
+  const through = dependents(s.id, useProfiles.getState().servers);
   const ok = await confirmDialog({
     title: "Eliminar servidor",
     message: (
       <>
         Se eliminará <strong>{s.name}</strong> ({serverAddress(s)}), su contraseña guardada en el llavero y sus marcadores.
         Las conexiones abiertas no se cierran.
+        {through.length > 0 && (
+          <>
+            {" "}
+            <strong>
+              {through.length === 1 ? "Otro servidor pasa" : `Otros ${through.length} servidores pasan`} por él
+            </strong>{" "}
+            y no {through.length === 1 ? "podrá" : "podrán"} conectar hasta que elijas otro en «Pasar por»:{" "}
+            {through.map((x) => `«${x.name}»`).join(", ")}.
+          </>
+        )}
       </>
     ),
     confirmText: "Eliminar",

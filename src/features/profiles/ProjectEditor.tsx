@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Folder, Plus, Trash2 } from "lucide-react";
 import { Modal } from "../../components/ui/Modal";
 import type { Bookmark, Project } from "../../api/types";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { useUi } from "../../stores/ui";
 import { ColorPicker } from "../../components/ui/ColorPicker";
@@ -125,6 +126,7 @@ function ProjectEditor({ initial, onClose }: { initial: Project | null; onClose:
                 <span className="cd-checklist-name">{s.name}</span>
                 <span className="faint mono cd-checklist-sub">
                   {s.username}@{s.host}
+                  {viaSuffix(s, servers)}
                 </span>
               </label>
             ))}

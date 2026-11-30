@@ -10,6 +10,7 @@ use super::alias::assign_aliases;
 use super::parse::split_line;
 use super::{fsutil, SshEnv, BEGIN_MARKER, END_MARKER};
 use crate::error::{AppError, AppResult};
+use crate::ssh::jump;
 use crate::types::{AuthMethod, ServerProfile, SshConfigExport};
 
 /// Serializa exportaciones simultáneas (p. ej. dos guardados seguidos con sincronización activa).
@@ -142,12 +143,23 @@ fn render_aliased(servers: &[ServerProfile], aliases: &[String], reset: bool) ->
         if i > 0 {
             s.push('\n');
         }
+        let jump = match jump_alias(srv, servers, aliases) {
+            Ok(j) => j,
+            Err(()) => {
+                // Sin su intermedio, `ssh` conectaría directo: mejor que no exista el alias.
+                s.push_str(&format!("# {alias}: no se exporta porque su servidor intermedio no se puede usar\n"));
+                continue;
+            }
+        };
         s.push_str(&format!("Host {alias}\n"));
         s.push_str(&format!("    HostName {}\n", cfg_value(&srv.host)));
         if srv.port != 22 {
             s.push_str(&format!("    Port {}\n", srv.port));
         }
         s.push_str(&format!("    User {}\n", cfg_value(&srv.username)));
+        if let Some(j) = jump {
+            s.push_str(&format!("    ProxyJump {j}\n"));
+        }
         let key = srv.key_path.as_deref().map(str::trim).filter(|k| !k.is_empty());
         if let (AuthMethod::Key, Some(k)) = (srv.auth, key) {
             s.push_str(&format!("    IdentityFile {}\n", cfg_value(&identity_path(k))));
@@ -159,6 +171,15 @@ fn render_aliased(servers: &[ServerProfile], aliases: &[String], reset: bool) ->
     s.push_str(END_MARKER);
     s.push('\n');
     s
+}
+
+/// Alias del servidor intermedio para `ProxyJump` (ssh encadena los suyos solo). None = directo; `Err` si
+/// la cadena no se puede resolver (intermedio borrado o en círculo).
+pub fn jump_alias<'a>(srv: &ServerProfile, servers: &[ServerProfile], aliases: &'a [String]) -> Result<Option<&'a str>, ()> {
+    let Some(id) = jump::jump_of(srv) else { return Ok(None) };
+    jump::resolve(srv, servers).map_err(|_| ())?;
+    let i = servers.iter().position(|x| x.id == id).ok_or(())?;
+    aliases.get(i).map(|a| Some(a.as_str())).ok_or(())
 }
 
 /// Ruta de llave para `IdentityFile`. En Windows se escribe con `/`: OpenSSH trata la barra

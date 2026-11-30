@@ -4,6 +4,8 @@
 use tauri::{AppHandle, State};
 
 use super::connect::ConnectionTest;
+use super::legs::HopSecrets;
+use super::open::OpenSecrets;
 use super::{conn_test, known_hosts, lifecycle, open, reboot_wait, SessionStore};
 use crate::error::{AppError, AppResult};
 use crate::storage::ProfileStore;
@@ -20,6 +22,9 @@ use crate::types::{ServerProfile, SessionInfo};
 ///
 /// 2FA: si el servidor pide un código (keyboard-interactive) y `otp` es None → `NeedsOtp(pregunta)`;
 /// la interfaz pide el código y repite la llamada con `otp` (y la misma contraseña).
+///
+/// Servidores intermedios («Pasar por»): se entra en cada uno con sus credenciales (`hops` o las suyas
+/// guardadas) y el error trae en `hop` en cuál falló. El destino es una conexión dentro de la del intermedio.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // firma fija del comando (la interfaz la llama así)
 pub async fn ssh_connect(
@@ -32,9 +37,19 @@ pub async fn ssh_connect(
     // Código 2FA/OTP para keyboard-interactive.
     otp: Option<String>,
     save_secret: Option<bool>,
+    // Lo escrito para los servidores intermedios (id → secreto).
+    hops: Option<HopSecrets>,
 ) -> AppResult<SessionInfo> {
+    let servers = profiles.data().servers;
     let profile = profiles.get_server(&profile_id)?;
-    open::open_profile(app, &sessions, profile, password, passphrase, otp, save_secret).await
+    let secrets = OpenSecrets {
+        password,
+        passphrase,
+        otp,
+        save: save_secret == Some(true),
+        hops: hops.unwrap_or_default(),
+    };
+    open::open_profile(app, &sessions, profile, &servers, secrets).await
 }
 
 /// «Probar conexión» del editor de servidor: conecta y autentica con los datos del formulario
@@ -45,16 +60,21 @@ pub async fn ssh_connect(
 ///   (`profile.id`), p. ej. al editar uno existente sin cambiar la contraseña.
 /// - Huella desconocida o cambiada: `HostKeyUnknown` / `HostKeyChanged`, como `ssh_connect`
 ///   (la interfaz pregunta, llama a `ssh_trust_host` y repite la prueba).
-/// - Tiempo límite: 10 s. `ssh_cancel_test(test_id)` la cancela (`Canceled`).
+/// - `hops`: lo escrito para los servidores intermedios, como en `ssh_connect` (con «Recordar» se guarda el
+///   de aquellos en los que se entró bien; lo del formulario, nunca).
+/// - Tiempo límite: 10 s por cada servidor de la cadena. `ssh_cancel_test(test_id)` la cancela (`Canceled`).
 #[tauri::command]
 pub async fn ssh_test_connection(
+    profiles: State<'_, ProfileStore>,
     test_id: String,
     profile: ServerProfile,
     password: Option<String>,
     passphrase: Option<String>,
     use_saved_secret: Option<bool>,
+    hops: Option<HopSecrets>,
 ) -> AppResult<ConnectionTest> {
-    conn_test::test(test_id, profile, password, passphrase, use_saved_secret).await
+    let servers = profiles.data().servers;
+    conn_test::test(test_id, profile, password, passphrase, use_saved_secret, servers, hops.unwrap_or_default()).await
 }
 
 /// Cancela una prueba de conexión en curso (si ya terminó, no hace nada).
@@ -92,7 +112,7 @@ pub async fn ssh_list_sessions(sessions: State<'_, SessionStore>) -> AppResult<V
 }
 
 /// La interfaz va a reiniciar el servidor de esa sesión: todas las sesiones abiertas con el mismo
-/// servidor (host y puerto) esperarán hasta `wait_secs` a que vuelva. `wait_secs` 0 = ya no
+/// servidor (host, puerto y saltos) o que pasan por él esperarán hasta `wait_secs` a que vuelva. `wait_secs` 0 = ya no
 /// (reinicio cancelado). Devuelve cuántas sesiones quedaron avisadas.
 #[tauri::command]
 pub async fn ssh_expect_reboot(

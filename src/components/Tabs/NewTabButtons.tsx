@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { Bot, Laptop, Plus, Server, SquareTerminal } from "lucide-react";
 import { useUi } from "../../stores/ui";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { connectToServer } from "../../features/connect";
 import { LocalMenu } from "../../features/localterm/LocalMenu";
@@ -51,6 +52,7 @@ export function NewTabButtons() {
                 <span className="tabs-menu-name">{p.name}</span>
                 <span className="tabs-menu-host">
                   {p.username}@{p.host}
+                  {viaSuffix(p, profiles)}
                 </span>
               </button>
             ))}

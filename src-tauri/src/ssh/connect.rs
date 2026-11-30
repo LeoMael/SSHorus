@@ -11,20 +11,23 @@ use russh::client::{self, Handle};
 use crate::error::{AppError, AppResult};
 use crate::ssh::handler::{ClientHandler, HostKeyPolicy, SharedState};
 use crate::ssh::{known_hosts, SshSession};
-use crate::types::{AuthMethod, ServerProfile, SessionInfo};
+use crate::types::ServerProfile;
 
 mod agent;
 mod auth;
+mod chain;
 mod key;
 mod keyboard;
 mod net;
 mod probe;
+mod transit;
 #[cfg(test)]
 pub mod testutil;
 
-use auth::{authenticate, AuthCtx};
-use key::load_key;
+pub(crate) use chain::connect_chain;
+pub use chain::Leg;
 use net::{handshake_error, tcp_connect};
+use transit::{Breaker, Transit};
 pub use probe::{test_connection, ConnectionTest, TEST_TIMEOUT};
 // Para `connect_tests` (usa `super::*`).
 #[cfg(test)]
@@ -119,62 +122,15 @@ pub(crate) async fn connect_policy(
     .await
 }
 
-/// Conexión completa con un intervalo de señal de vida concreto.
+/// Conexión directa con un intervalo de señal de vida concreto (error si el perfil tiene intermedio).
+#[allow(dead_code)]
 pub(crate) async fn connect_full(
     profile: &ServerProfile,
     creds: Credentials,
     policy: HostKeyPolicy,
     keepalive: Duration,
 ) -> AppResult<(SshSession, Arc<Mutex<SharedState>>)> {
-    let (host, port) = target(profile)?;
-
-    // Preparar la llave antes de abrir la red: errores de archivo/frase llegan antes.
-    let key = match profile.auth {
-        AuthMethod::Key => Some(load_key(profile, creds.passphrase.as_deref()).await?),
-        AuthMethod::Password if creds.password.is_none() => return Err(AppError::NeedsPassword),
-        _ => None,
-    };
-
-    let (mut handle, shared) = open_transport(&host, port, policy, keepalive).await?;
-
-    let user = profile.username.trim().to_string();
-    let mut ctx = AuthCtx {
-        user: &user,
-        password: creds.password.as_deref().filter(|p| !p.is_empty()),
-        otp: creds.otp.as_deref().map(str::trim).filter(|p| !p.is_empty()),
-        key: key.map(Arc::new),
-        used_password: false,
-        used_key: false,
-        ki_rounds: 0,
-    };
-    let auth = authenticate(&mut handle, profile.auth, &mut ctx);
-    let res = match tokio::time::timeout(AUTH_TIMEOUT, auth).await {
-        Ok(r) => r,
-        Err(_) => Err(AppError::Network(
-            "El servidor tardó demasiado en responder a la autenticación".into(),
-        )),
-    };
-    if let Err(e) = res {
-        let _ = handle
-            .disconnect(russh::Disconnect::ByApplication, "", "es")
-            .await;
-        return Err(e);
-    }
-
-    let info = SessionInfo {
-        id: uuid::Uuid::new_v4().to_string(),
-        profile_id: profile.id.clone(),
-        name: if profile.name.trim().is_empty() {
-            format!("{user}@{host}")
-        } else {
-            profile.name.clone()
-        },
-        host,
-        port,
-        username: user,
-        connected_at: now_ms(),
-    };
-    Ok((SshSession { info, handle }, shared))
+    connect_chain(&[], profile, creds, policy, keepalive).await
 }
 
 /// Host (sin espacios) y puerto (0 → 22) del perfil; error si falta el host o el usuario.
@@ -190,23 +146,34 @@ fn target(profile: &ServerProfile) -> AppResult<(String, u16)> {
     Ok((host, port))
 }
 
-/// Abre TCP y hace la negociación SSH (incluida la verificación de la huella), sin autenticar.
+/// Abre el camino (TCP o, con `transit`, un canal del intermedio) y hace la negociación SSH (incluida la
+/// verificación de la huella), sin autenticar. Con `transit`, quien llama desarma el `Breaker` cuando la
+/// conexión está lista; si no, al soltarlo se cierra el intermedio.
 async fn open_transport(
-    host: &str,
-    port: u16,
-    policy: HostKeyPolicy,
+    handler: ClientHandler,
+    transit: Option<Transit>,
     keepalive: Duration,
-) -> AppResult<(Handle<ClientHandler>, Arc<Mutex<SharedState>>)> {
-    let stream = tcp_connect(host, port).await?;
-    let handler = ClientHandler::new(host, port, policy);
-    let shared = handler.shared.clone();
+) -> AppResult<(Handle<ClientHandler>, Arc<Mutex<SharedState>>, Option<Breaker>)> {
+    let (host, port, shared) = (handler.host.clone(), handler.port, handler.shared.clone());
     let config = Arc::new(client_config(keepalive));
-    match tokio::time::timeout(HANDSHAKE_TIMEOUT, client::connect_stream(config, stream, handler)).await {
+    let mut breaker = None;
+    let connected = match transit {
+        None => {
+            let stream = tcp_connect(&host, port).await?;
+            tokio::time::timeout(HANDSHAKE_TIMEOUT, client::connect_stream(config, stream, handler)).await
+        }
+        Some(t) => {
+            let (stream, b) = t.open(&host, port, shared.clone()).await?;
+            breaker = Some(b);
+            tokio::time::timeout(HANDSHAKE_TIMEOUT, client::connect_stream(config, stream, handler)).await
+        }
+    };
+    match connected {
         Err(_) => Err(AppError::Network(format!(
             "{host}:{port} no completó la negociación SSH a tiempo"
         ))),
-        Ok(Err(e)) => Err(handshake_error(&shared, host, port, e)),
-        Ok(Ok(h)) => Ok((h, shared)),
+        Ok(Err(e)) => Err(handshake_error(&shared, &host, port, e)),
+        Ok(Ok(h)) => Ok((h, shared, breaker)),
     }
 }
 
@@ -219,4 +186,4 @@ pub fn now_ms() -> u64 {
 
 #[cfg(test)]
 #[path = "connect_tests.rs"]
-mod tests;
+pub(crate) mod tests;

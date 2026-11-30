@@ -4,7 +4,7 @@ import type { PrivilegeInfo } from "../privileges";
 import { parseStatus, rebootAccess, rebootCommand, rebootedBetween, rebootSent, statusScript, type ServerStatus } from "./commands";
 import { rebootPending } from "./detect";
 import { rebootJobView } from "./job";
-import { BACK_LIMIT_MS, DOWN_LIMIT_MS, isActive, newRun, phaseDetail, rebootStep, resultText, serverKey, stepStates, stillPending, type RebootEvent, type RebootRun } from "./progress";
+import { BACK_LIMIT_MS, DOWN_LIMIT_MS, isActive, newRun, phaseDetail, rebootStep, resultText, stepStates, stillPending, type RebootEvent, type RebootRun } from "./progress";
 
 let passed = 0;
 function eq<T>(got: T, want: T, what: string) {
@@ -117,7 +117,6 @@ eq([r.phase, isActive(r.phase), stepStates(r)], ["stopped", false, ["done", "err
 r = run([[{ type: "sent" }, T0], [tab("reconnecting"), T0 + 1], [tab("connected", 1), T0 + 2], [{ type: "check-failed", message: "tiempo agotado" }, T0 + 3]]);
 eq([r.phase, r.message], ["done", "Volvió, pero no se pudo comprobar su estado: tiempo agotado"], "volvió sin poder comprobar");
 
-eq(serverKey({ host: " VPS.Example.com ", port: 0 }), "vps.example.com:22", "clave del servidor");
 
 // ── Como tarea en segundo plano ──
 const v0 = rebootJobView(start());

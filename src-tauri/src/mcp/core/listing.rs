@@ -9,6 +9,7 @@ use super::super::policy::Access;
 use super::output::{access_code, enum_text, pretty};
 use super::super::caller::Caller;
 use super::{McpCore, Res, TransferStatusParams};
+use crate::ssh::jump;
 use crate::types::TransferJob;
 
 impl<B: Backend> McpCore<B> {
@@ -26,6 +27,8 @@ impl<B: Backend> McpCore<B> {
                     "host": s.host,
                     "port": s.port,
                     "user": s.username,
+                    // Solo si se llega por un intermedio, no por cuál (puede no estar a su alcance).
+                    "behindJumpHost": jump::jump_of(&s).is_some(),
                     "access": access_code(a),
                     "accessLabel": a.label(),
                     "connected": !ids.is_empty(),

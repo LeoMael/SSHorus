@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::*;
+use crate::types::{AuthMethod, ServerProfile};
 use crate::ssh::reboot_wait::pick;
 use crate::ssh::connect::testutil::{test_creds, test_profile};
 
@@ -168,15 +169,18 @@ async fn start(
         profile.port = p;
     }
     let sup = Supervised {
-        profile,
-        creds: test_creds(),
-        stored_secret: false,
+        dest: Held { profile, creds: test_creds(), stored_secret: false },
+        hops: Vec::new(),
         policy,
         session: session.clone(),
         shared,
     };
     let task = tokio::spawn(supervise(env.clone(), sup, timing));
     (session, task)
+}
+
+fn held(profile: ServerProfile, creds: &Credentials, stored_secret: bool) -> Held {
+    Held { profile, creds: creds.clone(), stored_secret }
 }
 
 /// Tira SOLO esta conexión: mata su proceso sshd-session en el servidor.
@@ -441,7 +445,7 @@ async fn creds_without_stored_secret_are_used_as_is() {
     let env = TestEnv::new(true, 3);
     let base = test_creds();
     let cancel = CancellationToken::new();
-    let c = creds_for_attempt(&*env, &test_profile(), &base, false, "s1", 1, 3, &cancel)
+    let c = creds_for_attempt(&*env, &held(test_profile(), &base, false), "s1", 1, 3, &cancel)
         .await
         .ok()
         .expect("credenciales");
@@ -459,7 +463,7 @@ async fn creds_wait_for_unlock_then_use_stored_secret() {
     profile.auth = AuthMethod::Password;
     let base = Credentials::default();
     let cancel = CancellationToken::new();
-    let c = creds_for_attempt(&*env, &profile, &base, true, "s1", 2, 3, &cancel)
+    let c = creds_for_attempt(&*env, &held(profile, &base, true), "s1", 2, 3, &cancel)
         .await
         .ok()
         .expect("credenciales");
@@ -482,9 +486,12 @@ async fn creds_wait_for_unlock_can_be_cancelled() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         c2.cancel();
     });
-    let r = creds_for_attempt(&*env, &test_profile(), &Credentials::default(), true, "s1", 1, 3, &cancel).await;
+    let r = creds_for_attempt(&*env, &held(test_profile(), &Credentials::default(), true), "s1", 1, 3, &cancel).await;
     assert!(matches!(r, Err(Outcome::Cancelled)));
 }
 
 #[path = "reconnect_reboot_tests.rs"]
 mod reboot;
+
+#[path = "reconnect_jump_tests.rs"]
+mod jump;

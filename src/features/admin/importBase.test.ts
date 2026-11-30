@@ -34,6 +34,7 @@ eq(resolveImportBase([], LEO.id, null), null, "sin lista ni conexión: aún no s
 const fromSession = resolveImportBase([], LEO.id, session);
 eq([fromSession?.saved, fromSession?.base.host, fromSession?.base.port, fromSession?.base.id], [false, "2.25.131.217", 22, ""], "sin lista: host y puerto de la conexión");
 eq(resolveImportBase(servers, "borrado", session)?.base.id, LEO.id, "id que ya no existe: el guardado con mismo host, puerto y usuario");
+eq(resolveImportBase(servers, "borrado", { ...session, via: "Bastión" }), null, "se entró por un intermedio que no se sabe cuál: ni el directo ni uno nuevo sin él");
 eq(resolveImportBase(servers, "", { ...session, username: "otro" })?.saved, false, "conexión sin servidor guardado");
 
 // ── Nombres: «Usuario», sin paréntesis ──

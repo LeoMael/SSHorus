@@ -27,6 +27,8 @@ export interface ServerProfile {
   tmux?: TmuxMode | null;
   /** De dónde sale la contraseña de sudo. Ausente = «ask». */
   sudoMode?: SudoMode;
+  /** «Pasar por»: id del servidor guardado por el que se llega a este. null/ausente = conexión directa. */
+  jumpId?: string | null;
 }
 
 /** Contraseña de sudo: pedirla cada vez, usar la de la conexión o usar una guardada aparte. */
@@ -131,6 +133,8 @@ export interface SessionInfo {
   port: number;
   username: string;
   connectedAt: number;
+  /** Nombres de los servidores intermedios («Bastión» o «A → B»). null/ausente = conexión directa. */
+  via?: string | null;
 }
 
 export interface SessionReconnecting {
@@ -301,4 +305,22 @@ export interface ApiErrorPayload {
   kind: ApiErrorKind;
   message: string;
   hostKey: HostKeyInfo | null;
+  /** En qué servidor de la cadena falló (solo conexiones con intermedios). */
+  hop?: HopRef | null;
+  /** El mensaje sin decir en qué salto. */
+  detail?: string | null;
+}
+
+/** Un servidor de una conexión con intermedios. */
+export interface HopRef {
+  profileId: string;
+  name: string;
+  host: string;
+  port: number;
+  /** Posición en la cadena (0 = el primero al que se entra). */
+  index: number;
+  /** Es el destino, no un intermedio. */
+  dest: boolean;
+  /** Ya se había abierto la cadena hasta él (en los anteriores se entró y sus códigos 2FA se usaron). */
+  opened: boolean;
 }

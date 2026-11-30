@@ -7,6 +7,9 @@ use super::{fsutil, SshEnv};
 use crate::error::{AppError, AppResult};
 use crate::types::ServerProfile;
 
+/// Valores con significado propio en ssh_config: `ProxyJump none` es «directo», no un alias.
+const RESERVED: [&str; 1] = ["none"];
+
 /// Alias seguro para cada servidor (mismo orden), sin duplicados: `web`, `web-2`, `web-3`…
 #[cfg(test)]
 pub fn assign_aliases(servers: &[ServerProfile]) -> Vec<String> {
@@ -16,7 +19,7 @@ pub fn assign_aliases(servers: &[ServerProfile]) -> Vec<String> {
 /// Como [`assign_aliases`], pero respetando los alias elegidos a mano (`overrides`, id → alias).
 /// Los elegidos a mano se reservan primero, así un alias automático nunca se los quita.
 pub fn assign_aliases_with(servers: &[ServerProfile], overrides: &AliasOverrides) -> Vec<String> {
-    let mut used = HashSet::new();
+    let mut used: HashSet<String> = RESERVED.iter().map(|r| r.to_string()).collect();
     let mut out = vec![String::new(); servers.len()];
     let mut pending = Vec::new();
     for (i, s) in servers.iter().enumerate() {
@@ -51,6 +54,9 @@ pub fn sanitize_alias(input: &str) -> AppResult<String> {
         return Err(AppError::Invalid(
             "El alias solo puede tener letras sin acentos, números, «-», «_» y «.»".into(),
         ));
+    }
+    if RESERVED.contains(&a.as_str()) {
+        return Err(AppError::Invalid(format!("«{a}» no se puede usar como alias: ssh le da otro significado")));
     }
     if a.starts_with(['-', '.']) {
         return Err(AppError::Invalid("El alias no puede empezar por «-» ni por «.»".into()));

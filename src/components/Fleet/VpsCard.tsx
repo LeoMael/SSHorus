@@ -4,7 +4,7 @@ import { Plug, RotateCw, ShieldCheck } from "lucide-react";
 import type { Vps } from "../../features/fleet";
 import { warnings, worstLevel, type VpsLive } from "../../features/fleet/health";
 import { fleetConnect, fleetRetry, openVps, rebootVps } from "../../features/fleet/runtime";
-import { RebootButtonView, serverKey, useRebootRun } from "../../features/reboot";
+import { RebootButtonView, useRebootRun } from "../../features/reboot";
 import { VpsMetrics } from "./VpsMetrics";
 
 const STATUS_TEXT: Record<VpsLive["status"], string> = {
@@ -31,7 +31,7 @@ function Users({ v, live }: { v: Vps; live: VpsLive }) {
           <button
             key={p.id}
             className={`fl-user${p.id === live.profileId ? " current" : ""}${u && !u.exists ? " missing" : ""}`}
-            title={`${p.name} · ${p.username}@${v.host}${u && !u.exists ? " (este usuario no existe en el servidor)" : ""}\nClic: abrir con este usuario`}
+            title={`${p.name} · ${p.username}@${v.host}${v.via ? ` · vía ${v.via}` : ""}${u && !u.exists ? " (este usuario no existe en el servidor)" : ""}\nClic: abrir con este usuario`}
             onClick={stop(() => openVps(v, p))}
           >
             {p.username}
@@ -80,7 +80,7 @@ function StateBody({ v, live }: { v: Vps; live: VpsLive }) {
 }
 
 function RebootRow({ v }: { v: Vps }) {
-  const run = useRebootRun(serverKey(v));
+  const run = useRebootRun(v.key);
   return (
     <div className="fl-reboot">
       <RebootButtonView run={run} onClick={() => void rebootVps(v)} title="Reinicia el servidor (abre su pestaña si hace falta), espera a que vuelva y reconecta" />
@@ -92,7 +92,7 @@ export function VpsCard({ v, live }: { v: Vps; live: VpsLive }) {
   const ws = warnings(live);
   const level = live.status === "attention" ? "warn" : worstLevel(ws);
   const p = live.probe;
-  const sub = [`${v.host}${v.port !== 22 ? `:${v.port}` : ""}`, p?.os, p?.hostname && p.hostname !== v.name ? p.hostname : null].filter(Boolean).join(" · ");
+  const sub = [`${v.host}${v.port !== 22 ? `:${v.port}` : ""}`, v.via && `vía ${v.via}`, p?.os, p?.hostname && p.hostname !== v.name ? p.hostname : null].filter(Boolean).join(" · ");
   const onKey = (e: KeyboardEvent) => {
     if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();

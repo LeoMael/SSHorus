@@ -42,8 +42,21 @@ eq(shape(groupByMachine(servers, sudoOf)), ["2.25.131.217[Leo*, Leo_oti, TESIS]"
 eq(shape(groupByMachine(servers, () => null)), ["2.25.131.217[Leo, Leo_oti, TESIS]", "Portal"], "sin sudo conocido: alfabético");
 eq(shape(groupByMachine([portal, ...servers.filter((s) => s !== portal)], sudoOf))[0], "Portal", "el grupo sale donde estaba su primera cuenta");
 
+// --- Intermedios: el mismo host por caminos distintos es otra máquina ---
+{
+  const bastA = srv("ba", "Bastión A", "ops", "a.example.com");
+  const bastB = srv("bb", "Bastión B", "ops", "b.example.com");
+  const x1 = srv("x1", "Uno", "ana", "10.0.0.5", 22, { jumpId: "ba" });
+  const x2 = srv("x2", "Dos", "leo", "10.0.0.5", 22, { jumpId: "ba" });
+  const y = srv("y", "Otra red", "ana", "10.0.0.5", 22, { jumpId: "bb" });
+  const direct = srv("z", "Directo", "ana", "10.0.0.5");
+  const all = [bastA, bastB, x1, x2, y, direct];
+  eq(shape(groupByMachine(all, () => null)), ["Bastión A", "Bastión B", "10.0.0.5 · vía Bastión A[Dos, Uno]", "Otra red", "Directo"], "no se juntan");
+  eq(shape(groupByMachine([x1, x2], () => null, {}, all)), ["10.0.0.5 · vía Bastión A[Dos, Uno]"], "en un proyecto sin sus intermedios");
+}
+
 // --- Host: mayúsculas y espacios no cuentan; el puerto sí ---
-eq(machineKey(srv("a", "a", "a", " Web.Example.COM ")), machineKey(srv("b", "b", "b", "web.example.com")), "host sin mayúsculas ni espacios");
+eq(machineKey(srv("a", "a", "a", " Web.Example.COM "), []), machineKey(srv("b", "b", "b", "web.example.com"), []), "host sin mayúsculas ni espacios");
 eq(
   shape(groupByMachine([srv("a", "a", "u1", "Host.lan"), srv("b", "b", "u2", "host.lan")], () => null)),
   ["Host.lan[a, b]"],

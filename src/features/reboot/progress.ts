@@ -193,8 +193,3 @@ export function stillPending(run: RebootRun): boolean {
   const s = run.after?.pending.state;
   return run.phase === "done" && (s === "required" || s === "kernel-gone");
 }
-
-/** Servidor de un perfil: host (sin mayúsculas) y puerto. Dos perfiles con el mismo son el mismo servidor. */
-export function serverKey(p: { host: string; port: number }): string {
-  return `${p.host.trim().toLowerCase()}:${p.port || 22}`;
-}

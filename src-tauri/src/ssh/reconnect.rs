@@ -17,7 +17,9 @@
 //! Si el usuario pidió reiniciar el servidor (`reboot_wait`), la caída es esperada: se reintenta hasta
 //! el plazo del reinicio con esperas más largas, aunque la reconexión automática esté desactivada.
 //!
-//! Contraseña guardada en la bóveda (`Supervised::stored_secret`): no se guarda en memoria con
+//! Con servidores intermedios se rehace la cadena entera (con los datos con los que se abrió la sesión).
+//!
+//! Contraseña guardada en la bóveda (`Held::stored_secret`): no se guarda en memoria con
 //! la sesión; se lee en cada intento. Si SSHorus está bloqueado, el intento espera al desbloqueo
 //! (avisando con `waiting_unlock`) sin gastar intentos.
 
@@ -28,11 +30,12 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::AppError;
-use crate::ssh::connect::{self, Credentials};
+use crate::ssh::connect::{self, Credentials, Leg};
 use crate::ssh::handler::{HostKeyPolicy, SharedState};
+use crate::ssh::legs::Held;
 use crate::ssh::reboot_wait::{self, Budget};
 use crate::ssh::{disconnect_session, SessionStore, SshSession};
-use crate::types::{AuthMethod, ServerProfile, SessionClosed, SessionInfo, SessionReconnecting, Settings};
+use crate::types::{SessionClosed, SessionInfo, SessionReconnecting, Settings};
 
 /// Cada cuánto se vuelve a mirar si SSHorus ya se desbloqueó.
 const UNLOCK_POLL: Duration = Duration::from_millis(500);
@@ -97,13 +100,9 @@ impl Default for Timing {
 
 /// Una sesión vigilada y lo necesario para rehacerla.
 pub struct Supervised {
-    pub profile: ServerProfile,
-    /// Credenciales que funcionaron (solo en memoria, mientras viva la sesión). Sin OTP.
-    /// Si `stored_secret`, sin la contraseña/frase guardada (se lee en cada intento).
-    pub creds: Credentials,
-    /// La contraseña (método contraseña) o la frase (método llave) está en la bóveda: no se
-    /// guarda aquí, se pide a `ReconnectEnv::stored_secret` al reintentar.
-    pub stored_secret: bool,
+    pub dest: Held,
+    /// Servidores intermedios, del primero al más cercano (con sus propias credenciales).
+    pub hops: Vec<Held>,
     pub policy: HostKeyPolicy,
     pub session: Arc<SshSession>,
     pub shared: Arc<Mutex<SharedState>>,
@@ -125,7 +124,7 @@ fn disconnect_reason(shared: &Mutex<SharedState>) -> String {
 
 /// Errores con los que no tiene sentido seguir reintentando (requieren al usuario).
 fn fatal_reason(e: &AppError) -> Option<String> {
-    let msg = match e {
+    let msg = match e.root() {
         AppError::HostKeyChanged(_) => {
             "¡la huella del servidor cambió! Vuelve a conectar para revisarla".to_string()
         }
@@ -140,10 +139,14 @@ fn fatal_reason(e: &AppError) -> Option<String> {
         AppError::NeedsPassphrase => {
             "se necesita la frase de la llave; vuelve a conectar".to_string()
         }
-        AppError::AuthFailed(_) | AppError::Invalid(_) | AppError::Io(_) => e.to_string(),
+        root @ (AppError::AuthFailed(_) | AppError::Invalid(_) | AppError::Io(_)) => root.to_string(),
         _ => return None,
     };
-    Some(msg)
+    Some(match e.hop() {
+        Some(h) if h.dest => format!("en el destino «{}»: {msg}", h.name),
+        Some(h) => format!("en el servidor intermedio «{}»: {msg}", h.name),
+        None => msg,
+    })
 }
 
 /// Vigila la sesión hasta que se quite del almacén o se pierda definitivamente.
@@ -255,11 +258,17 @@ async fn reconnect_loop<E: ReconnectEnv>(
             _ = cancel.cancelled() => return Outcome::Cancelled,
             _ = tokio::time::sleep(wait) => {}
         }
-        let creds = match creds_for_attempt(env, &sup.profile, &sup.creds, sup.stored_secret, id, attempt, max, cancel).await {
-            Ok(c) => c,
-            Err(out) => return out,
+        let mut legs = Vec::with_capacity(sup.hops.len() + 1);
+        for held in sup.hops.iter().chain([&sup.dest]) {
+            match creds_for_attempt(env, held, id, attempt, max, cancel).await {
+                Ok(creds) => legs.push(Leg { profile: held.profile.clone(), creds }),
+                Err(out) => return out,
+            }
+        }
+        let Some(dest) = legs.pop() else {
+            return Outcome::Cancelled;
         };
-        let fut = connect::connect_full(&sup.profile, creds, sup.policy.clone(), keepalive);
+        let fut = connect::connect_chain(&legs, &dest.profile, dest.creds, sup.policy.clone(), keepalive);
         let res = tokio::select! {
             _ = cancel.cancelled() => return Outcome::Cancelled,
             r = fut => r,
@@ -294,33 +303,24 @@ async fn reconnect_loop<E: ReconnectEnv>(
 
 /// Credenciales para un intento. Con secreto en la bóveda lo lee ahora; si SSHorus está bloqueado
 /// avisa una vez y espera al desbloqueo (o a que cancelen).
-#[allow(clippy::too_many_arguments)]
 async fn creds_for_attempt<E: ReconnectEnv>(
     env: &E,
-    profile: &ServerProfile,
-    base: &Credentials,
-    stored_secret: bool,
+    held: &Held,
     session_id: &str,
     attempt: u8,
     max: u8,
     cancel: &CancellationToken,
 ) -> Result<Credentials, Outcome> {
-    let mut creds = base.clone();
-    if !stored_secret {
-        return Ok(creds);
+    if !held.stored_secret {
+        return Ok(held.creds.clone());
     }
     let mut waited = false;
     loop {
         if cancel.is_cancelled() {
             return Err(Outcome::Cancelled);
         }
-        match env.stored_secret(&profile.id).await {
+        match env.stored_secret(&held.profile.id).await {
             Ok(secret) => {
-                match profile.auth {
-                    AuthMethod::Password => creds.password = secret,
-                    AuthMethod::Key => creds.passphrase = secret,
-                    AuthMethod::Agent => {}
-                }
                 if waited {
                     env.emit_reconnecting(SessionReconnecting {
                         session_id: session_id.to_string(),
@@ -331,7 +331,7 @@ async fn creds_for_attempt<E: ReconnectEnv>(
                         waiting_unlock: false,
                     });
                 }
-                return Ok(creds);
+                return Ok(held.with_secret(secret));
             }
             Err(AppError::Locked) => {
                 if !waited {

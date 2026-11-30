@@ -98,7 +98,7 @@ export async function openVps(v: Vps, profile?: ServerProfile): Promise<void> {
   const hasTab = useTabs.getState().tabs.some((t) => t.profileId === target.id);
   const s = !hasTab && live?.owned && live.profileId === target.id ? poller?.handOver(v.key) : null;
   if (s) {
-    const info = { id: s.sessionId, profileId: target.id, name: target.name, host: target.host, port: target.port, username: target.username, connectedAt: Date.now() };
+    const info = { id: s.sessionId, profileId: target.id, name: target.name, host: target.host, port: target.port, username: target.username, connectedAt: Date.now(), via: v.via };
     useTabs.getState().openSession(info, { color: target.color, initialPath: target.defaultPath });
     return;
   }

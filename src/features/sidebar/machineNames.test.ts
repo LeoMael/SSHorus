@@ -16,7 +16,7 @@ function srv(id: string, host: string, port = 22): ServerProfile {
 
 const a = srv("a", "2.25.131.217");
 const b = srv("b", "2.25.131.217");
-const key = machineKey(a);
+const key = machineKey(a, [a, b]);
 
 // ── Poner y quitar ──
 const named = withMachineName({}, key, "  VPS de la tesis ", "2.25.131.217");
@@ -41,8 +41,8 @@ const [plain] = groupByMachine([a, b], () => null);
 eq(plain.kind === "machine" ? plain.label : null, "2.25.131.217", "sin nombre: el host");
 
 // ── Búsqueda ──
-eq(matchesMachineName(a, named, "tesis"), true, "se encuentra por el nombre propio");
-eq(matchesMachineName(a, {}, "tesis"), false, "sin nombre propio, no");
-eq(matchesMachineName(srv("c", "otro"), named, "tesis"), false, "otra máquina, no");
+eq(matchesMachineName(a, named, "tesis", [a, b]), true, "se encuentra por el nombre propio");
+eq(matchesMachineName(a, {}, "tesis", [a, b]), false, "sin nombre propio, no");
+eq(matchesMachineName(srv("c", "otro"), named, "tesis", [a, b]), false, "otra máquina, no");
 
 console.log(`machineNames: ${passed} comprobaciones correctas`);

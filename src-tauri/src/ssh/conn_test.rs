@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use tokio_util::sync::CancellationToken;
 
-use super::connect::{self, ConnectionTest, Credentials};
+use super::connect::{self, ConnectionTest};
 use super::handler::HostKeyPolicy;
-use super::keyring::{keyring_get, non_empty};
+use super::legs::{self, HopSecret, HopSecrets};
 use super::known_hosts;
 use crate::error::AppResult;
 use crate::types::{AuthMethod, ServerProfile};
@@ -33,6 +33,8 @@ pub async fn test(
     password: Option<String>,
     passphrase: Option<String>,
     use_saved_secret: Option<bool>,
+    servers: Vec<ServerProfile>,
+    hops: HopSecrets,
 ) -> AppResult<ConnectionTest> {
     let token = CancellationToken::new();
     if let Ok(mut t) = TESTS.lock()
@@ -42,28 +44,26 @@ pub async fn test(
     }
     let _guard = TestGuard(test_id);
 
-    let mut creds = Credentials {
-        password: non_empty(password),
-        passphrase: non_empty(passphrase),
-        otp: None,
-    };
-    let saved_wanted = use_saved_secret == Some(true) && !profile.id.is_empty();
-    match profile.auth {
-        AuthMethod::Password if creds.password.is_none() && saved_wanted => {
-            creds.password = keyring_get(&profile.id).await?;
-        }
-        AuthMethod::Key if creds.passphrase.is_none() && saved_wanted => {
-            creds.passphrase = keyring_get(&profile.id).await?;
-        }
-        _ => {}
-    }
+    let hops = legs::choose_hops(&profile, &servers, hops).await?;
     // La contraseña solo se usa con el método «Contraseña» (sin segundo factor en la prueba).
-    if profile.auth != AuthMethod::Password {
-        creds.password = None;
-    }
+    let password = password.filter(|_| profile.auth == AuthMethod::Password);
+    let given = HopSecret { password, passphrase, ..Default::default() };
+    let saved_wanted = use_saved_secret == Some(true) && !profile.id.is_empty();
+    let dest = legs::choose(profile, given, saved_wanted).await?;
+    let profile = &dest.leg.profile;
 
     let policy = HostKeyPolicy::KnownHosts(known_hosts::default_path()?);
-    let r = connect::test_connection(&profile, creds, policy, connect::TEST_TIMEOUT, &token).await;
+    let r = connect::test_connection(
+        &legs::legs_of(&hops),
+        profile,
+        dest.leg.creds.clone(),
+        policy,
+        connect::TEST_TIMEOUT,
+        &token,
+    )
+    .await;
+    legs::remember_entered(&hops, &r).await;
+    let r = r.map_err(|e| legs::ask_again_hop(&hops, e));
     match &r {
         Ok(t) => log::info!(
             "prueba de conexión a {}@{}:{}: correcta ({} ms)",

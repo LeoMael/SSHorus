@@ -1,7 +1,7 @@
 // Host, puerto y usuario del servidor.
 import type { ServerProfile } from "../../api/types";
 import { HostCombo } from "./HostCombo";
-import type { FormErrors, ServerFormFields } from "./serverForm";
+import { jumpError, type FormErrors, type ServerFormFields } from "./serverForm";
 import type { ClearError, SetFields } from "./useServerForm";
 
 export function AddressFields({
@@ -33,7 +33,9 @@ export function AddressFields({
               clearErr("host");
             }}
             onPick={(s) => {
-              set({ host: s.host.trim(), port: String(s.port || 22) });
+              // Misma máquina: también por el mismo camino (si aquí vale).
+              const jumpId = jumpError(s.jumpId ?? null, selfId, servers) ? null : (s.jumpId ?? null);
+              set({ host: s.host.trim(), port: String(s.port || 22), jumpId });
               clearErr("host");
               clearErr("port");
             }}

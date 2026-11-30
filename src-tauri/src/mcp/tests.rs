@@ -93,6 +93,7 @@ fn server(id: &str, name: &str) -> ServerProfile {
         color: None,
         tmux: None,
         sudo_mode: Default::default(),
+        jump_id: None,
     }
 }
 
@@ -105,6 +106,8 @@ fn session(id: &str, profile: &str) -> SessionInfo {
         port: 22,
         username: "deploy".into(),
         connected_at: 1,
+        route: String::new(),
+        via: None,
     }
 }
 
@@ -708,6 +711,10 @@ mod pairing_flow;
 
 #[path = "tests_db_schema.rs"]
 mod db_schema_flow;
+
+#[path = "tests_pair_access.rs"]
+mod pair_access_flow;
+
 #[path = "tests_oauth.rs"]
 mod oauth_flow;
 

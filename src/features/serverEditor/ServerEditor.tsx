@@ -17,6 +17,7 @@ import {
   connectionErrors,
   hasErrors,
   initialConnKey,
+  jumpError,
   secretToSave,
   sudoFormState,
   sudoSecretToSave,
@@ -31,6 +32,7 @@ import { useConnectionTest, type TestReason } from "./useConnectionTest";
 import { ProjectOnTop } from "./ProjectFields";
 import { NameFields } from "./NameFields";
 import { AddressFields } from "./AddressFields";
+import { JumpField } from "./JumpField";
 import { MatchNote } from "./MatchNote";
 import { AuthFields } from "./AuthFields";
 import { TestResult } from "./TestResult";
@@ -72,13 +74,13 @@ export function ServerEditor({
   const { hasSecret, hasSudoSecret } = useSavedSecrets(isNew, initial);
   const sudoForm = sudoFormState(fields, isNew, hasSudoSecret);
   const savedState = { isNew, savedAuth: initial?.auth, hasSecret };
-  const matches = useMemo(() => findMatches(servers, selfId, host, port, username), [servers, selfId, host, port, username]);
+  const matches = useMemo(() => findMatches(servers, selfId, host, port, username, fields.jumpId), [servers, selfId, host, port, username, fields.jumpId]);
 
   const [savedConnKey] = useState(() => initialConnKey(initial));
   const connChanged = connectionChanged(fields, isNew, savedConnKey);
   const { testing, current, failedNow, testBoxRef, cancelTest, startTest } = useConnectionTest(testSignature(fields));
 
-  const validate = () => validateServerForm(fields, alias.error);
+  const validate = () => validateServerForm(fields, alias.error, jumpError(fields.jumpId, selfId, servers));
   const buildServer = () => buildServerProfile(selfId, fields, sudoForm);
 
   /** Prueba la conexión con lo escrito (nada se guarda). null = datos incompletos o cancelada. */
@@ -175,7 +177,7 @@ export function ServerEditor({
               className="btn cd-footer-left"
               onClick={() => void runTest("manual")}
               disabled={saving}
-              title="Conecta con estos datos, sin guardar nada, y desconecta (máx. 10 s)"
+              title="Conecta con estos datos, sin guardar nada, y desconecta (máx. 10 s por cada servidor del camino)"
             >
               <PlugZap size={14} /> Probar conexión
             </button>
@@ -203,6 +205,8 @@ export function ServerEditor({
         />
 
         <AddressFields fields={fields} set={set} errors={errors} clearErr={clearErr} servers={servers} selfId={selfId} />
+
+        <JumpField fields={fields} set={set} error={errors.jump ?? null} clearErr={clearErr} servers={servers} selfId={selfId} />
 
         <MatchNote
           matches={matches}

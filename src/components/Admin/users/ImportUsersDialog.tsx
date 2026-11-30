@@ -18,6 +18,7 @@ import {
 } from "../../../features/admin";
 import { useLocalKeysOnMount } from "../../../features/sshkeys/store";
 import { useKeyUsages } from "../../../features/sshkeys/useKeyUsage";
+import { viaSuffix } from "../../../lib/jumps";
 import { useProfiles } from "../../../stores/profiles";
 import { useAdmin } from "../context";
 import { AdmModal } from "../../ui/AdmModal";
@@ -61,7 +62,7 @@ export function ImportUsersDialog({ onClose }: { onClose: () => void }) {
 
   // Sin servidor (aún) se muestran igual los usuarios; solo falta saber cuáles ya están guardados.
   const candidates = useMemo(
-    () => buildCandidates({ users, read: access.read, servers, host: base?.host ?? "", port: base?.port ?? 22, today: todayDays() }),
+    () => buildCandidates({ users, read: access.read, servers, host: base?.host ?? "", port: base?.port ?? 22, jumpId: base?.jumpId ?? null, today: todayDays() }),
     [users, access.read, servers, base],
   );
   const { choices, installable, edit } = useImportChoices(candidates, keys, base, servers, canInstall);
@@ -171,7 +172,7 @@ export function ImportUsersDialog({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <p className="dialog-message">
-            Se crea un servidor por usuario en <span className="mono">{base.host}:{base.port || 22}</span>
+            Se crea un servidor por usuario en <span className="mono">{base.host}:{base.port || 22}{viaSuffix(base, servers)}</span>
             {projectNames.length > 0 && <> y en el proyecto {projectNames.join(", ")}</>}. Por defecto cada uno entra con la llave que ya tiene
             autorizada o, si no tiene ninguna, con una llave nueva que se crea y se instala. Al terminar se prueba la conexión.
             {!found?.saved && <> Esta conexión no es un servidor guardado: se usan su host y su puerto.</>}

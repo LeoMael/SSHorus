@@ -1,6 +1,7 @@
 // Reglas puras del formulario de servidor: valores iniciales, validación, armado del perfil y qué hacer
 // con los secretos al guardar. Sin React ni motor, para poder probarlas (serverForm.test.ts).
 import type { AuthMethod, ServerProfile, SudoMode, TmuxMode } from "../../api/types";
+import { jumpIssue } from "../../lib/jumps";
 import type { TestSecrets } from "../connect/serverTest";
 import { shownSudoMode, sudoModeToSave, type SudoFormState } from "../privileges/sudoFormHint";
 
@@ -23,9 +24,11 @@ export interface ServerFormFields {
   projectId: string;
   sudoMode: SudoMode;
   sudoSecret: string;
+  /** «Pasar por»: servidor intermedio (null = directo). */
+  jumpId: string | null;
 }
 
-export type FormErrors = Partial<Record<"name" | "host" | "port" | "username" | "keyPath" | "alias", string>>;
+export type FormErrors = Partial<Record<"name" | "host" | "port" | "username" | "keyPath" | "alias" | "jump", string>>;
 
 /** Texto del campo cuando ya hay un secreto guardado. */
 export const SAVED_SECRET_PLACEHOLDER = "•••••• (guardada; escribe para cambiarla)";
@@ -46,6 +49,7 @@ export function initialFields(initial: ServerProfile | null, projectId: string):
     projectId,
     sudoMode: shownSudoMode(initial?.sudoMode ?? "ask", initial?.auth ?? "password"),
     sudoSecret: "",
+    jumpId: initial?.jumpId ?? null,
   };
 }
 
@@ -54,7 +58,13 @@ export function pickAuth(f: ServerFormFields, auth: AuthMethod): Partial<ServerF
   return auth !== "password" && f.sudoMode === "login" ? { auth, secret: "", sudoMode: "ask" } : { auth, secret: "" };
 }
 
-export function validateServerForm(f: ServerFormFields, aliasError: string | null): FormErrors {
+/** Por qué no se puede guardar el intermedio elegido (null = se puede; quizá con aviso, ver `jumpIssue`). `selfId` "" = servidor nuevo. */
+export function jumpError(jumpId: string | null, selfId: string, servers: readonly ServerProfile[]): string | null {
+  const issue = jumpIssue(selfId, jumpId, servers);
+  return issue?.blocks ? issue.message : null;
+}
+
+export function validateServerForm(f: ServerFormFields, aliasError: string | null, jumpProblem: string | null = null): FormErrors {
   const e: FormErrors = {};
   const h = f.host.trim();
   if (!h) e.host = "Indica el host o la IP";
@@ -64,26 +74,27 @@ export function validateServerForm(f: ServerFormFields, aliasError: string | nul
   if (!Number.isInteger(p) || p < 1 || p > 65535) e.port = "Puerto entre 1 y 65535";
   if (f.auth === "key" && !f.keyPath.trim()) e.keyPath = "Elige la llave privada";
   if (aliasError) e.alias = aliasError;
+  if (jumpProblem) e.jump = jumpProblem;
   return e;
 }
 
 /** Solo los errores que impiden probar la conexión (con sus claves aunque estén vacías, para limpiarlas). */
 export function connectionErrors(e: FormErrors): FormErrors {
-  return { host: e.host, port: e.port, username: e.username, keyPath: e.keyPath };
+  return { host: e.host, port: e.port, username: e.username, keyPath: e.keyPath, jump: e.jump };
 }
 
 export const hasErrors = (e: FormErrors) => Object.values(e).some(Boolean);
 
 /** Datos de conexión (sin el secreto): si cambian, hay que volver a probar. */
-export function connKey(host: string, port: string, username: string, auth: AuthMethod, keyPath: string): string {
-  return JSON.stringify([host.trim().toLowerCase(), Number(port) || 22, username.trim(), auth, auth === "key" ? keyPath.trim() : ""]);
+export function connKey(host: string, port: string, username: string, auth: AuthMethod, keyPath: string, jumpId: string | null): string {
+  return JSON.stringify([host.trim().toLowerCase(), Number(port) || 22, username.trim(), auth, auth === "key" ? keyPath.trim() : "", jumpId ?? ""]);
 }
 
 export function initialConnKey(initial: ServerProfile | null): string {
-  return connKey(initial?.host ?? "", String(initial?.port ?? 22), initial?.username ?? "", initial?.auth ?? "password", initial?.keyPath ?? "");
+  return connKey(initial?.host ?? "", String(initial?.port ?? 22), initial?.username ?? "", initial?.auth ?? "password", initial?.keyPath ?? "", initial?.jumpId ?? null);
 }
 
-export const formConnKey = (f: ServerFormFields) => connKey(f.host, f.port, f.username, f.auth, f.keyPath);
+export const formConnKey = (f: ServerFormFields) => connKey(f.host, f.port, f.username, f.auth, f.keyPath, f.jumpId);
 
 /** Firma de lo que se prueba (incluye el secreto escrito; solo vive en memoria). */
 export function testSignature(f: ServerFormFields): string {
@@ -119,6 +130,7 @@ export function buildServerProfile(id: string, f: ServerFormFields, sudo: SudoFo
     color: f.color,
     tmux: f.tmux,
     sudoMode: sudoModeToSave(sudo),
+    jumpId: f.jumpId,
   };
 }
 

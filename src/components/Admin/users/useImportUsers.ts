@@ -17,6 +17,7 @@ import {
   type UserRow,
 } from "../../../features/admin";
 import { refreshPrivilege, type Elevation, ElevationError, runScript, succeeded, failureText } from "../../../features/privileges";
+import { HopSecretBox } from "../../../features/connect/hopSecrets";
 import { describeTestOk, testServerConnection } from "../../../features/connect/serverTest";
 import { useLocalKeys } from "../../../features/sshkeys/store";
 import { useProfiles } from "../../../stores/profiles";
@@ -162,10 +163,12 @@ export function useConnectionTests(servers: readonly ServerProfile[]) {
   const runAll = useCallback(async () => {
     const r = ++run.current;
     const stale = () => r !== run.current;
+    // Todos pasan por los mismos intermedios: sus datos se piden una vez para la tanda.
+    const hops = new HopSecretBox();
     for (const s of servers) {
       if (stale()) return;
       set(s.id, { status: "running" });
-      const out = await testServerConnection(s, { useSavedSecret: true }, (id) => (testId.current = id), stale);
+      const out = await testServerConnection(s, { useSavedSecret: true }, (id) => (testId.current = id), stale, hops);
       testId.current = null;
       if (stale()) return;
       if (out.status === "ok") set(s.id, { status: "ok", message: describeTestOk(out.result, s.auth) });

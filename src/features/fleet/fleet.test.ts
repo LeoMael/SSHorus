@@ -46,6 +46,16 @@ const proj = (id: string, name: string, serverIds: string[]): Project => ({ id, 
   eq(tesis.profiles.map((p) => p.id), ["a", "b"], "usuarios del VPS");
   eq(tesis.projectIds, ["p1"], "proyectos del VPS");
   eq(vps.find((v) => v.key === "10.0.0.10:22")!.name, "web prod", "nombre común");
+  {
+    const bast = srv("ba", "Bastión", "a.example.com");
+    const list = [bast, srv("i1", "interno", "10.0.0.5", "ana", 22, { jumpId: "ba" }), srv("i2", "otro", "10.0.0.5")];
+    const g = groupVps(list, []);
+    eq(g.map((v) => [v.key, v.via]), [
+      ["a.example.com:22", null],
+      ["10.0.0.5:22<a.example.com:22", "Bastión"],
+      ["10.0.0.5:22", null],
+    ], "el mismo host por un intermedio es otro VPS");
+  }
   eq(groupVps([srv("x", "web prod", "h"), srv("y", "web dev", "h")], [])[0].name, "web", "palabras comunes");
   eq(groupVps([srv("x", "ab 1", "h"), srv("y", "ab 2", "h")], [])[0].name, "h", "prefijo demasiado corto");
 

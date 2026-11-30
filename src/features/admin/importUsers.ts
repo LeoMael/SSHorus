@@ -2,6 +2,7 @@
 // Funciones puras (sin React ni Tauri): lectura como root (llaves autorizadas, sudo, estado de la contraseña
 // SIN hashes), lista de candidatos, perfil nuevo por usuario y plan para instalar llaves públicas.
 import type { AuthMethod, ServerProfile } from "../../api/types";
+import { machineRoute } from "../../lib/jumps";
 import { normHost } from "../profiles/serverMatches";
 import { appendKeySteps, type Plan } from "./commands";
 import { checkPublicKey } from "./keyUser";
@@ -63,9 +64,13 @@ export function findExistingServer(
   host: string,
   p: number,
   user: string,
+  /** Por dónde se pasa (el mismo host por otro intermedio es otra máquina). undefined = da igual. */
+  jumpId?: string | null,
 ): ServerProfile | null {
   const h = normHost(host);
-  return servers.find((s) => normHost(s.host) === h && port(s.port) === port(p) && s.username === user) ?? null;
+  const route = jumpId === undefined ? null : machineRoute({ id: "", host, port: port(p), jumpId }, servers);
+  const same = (s: ServerProfile) => normHost(s.host) === h && port(s.port) === port(p) && s.username === user;
+  return servers.find((s) => same(s) && (route === null || machineRoute(s, servers) === route)) ?? null;
 }
 
 export type CandidateKind = "user" | "root" | "system";
@@ -96,6 +101,8 @@ export interface CandidateInput {
   servers: readonly ServerProfile[];
   host: string;
   port: number;
+  /** Por dónde se pasa para llegar a él. */
+  jumpId?: string | null;
   /** Días desde 1970 (para la caducidad de las cuentas). */
   today: number;
 }
@@ -125,7 +132,7 @@ export function buildCandidates(i: CandidateInput): ImportCandidate[] {
     const kind = kindOf(u);
     const sh = i.read?.shadow.get(u.name) ?? u.shadow;
     const keys = sh?.keys ?? null;
-    const existing = findExistingServer(i.servers, i.host, i.port, u.name);
+    const existing = findExistingServer(i.servers, i.host, i.port, u.name, i.jumpId);
     const blocked = blockedReason(kind, u, existing);
     return {
       name: u.name,

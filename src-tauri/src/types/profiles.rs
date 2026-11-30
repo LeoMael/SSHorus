@@ -34,6 +34,9 @@ pub struct ServerProfile {
     /// De dónde sale la contraseña de sudo (la guardada va en la bóveda o el llavero, nunca aquí).
     #[serde(default)]
     pub sudo_mode: SudoMode,
+    /// «Pasar por»: id del servidor guardado por el que se llega a este (bastión). None = directo.
+    #[serde(default)]
+    pub jump_id: Option<String>,
 }
 
 /// De dónde sale la contraseña de sudo de un servidor.

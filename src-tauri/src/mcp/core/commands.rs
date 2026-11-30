@@ -8,6 +8,7 @@ use super::super::policy::{self, Action};
 use super::super::template;
 use super::{marked, CatalogRunParams, ConnectParams, Fail, McpCore, Rec, Res, RunCommandParams, UI_CONNECT_TIMEOUT};
 use crate::error::AppError;
+use crate::ssh::jump;
 use crate::types::{ExecResult, SnippetScope};
 
 impl<B: Backend> McpCore<B> {
@@ -18,7 +19,10 @@ impl<B: Backend> McpCore<B> {
             rec.entry.approved_by = Some(policy::AUTO_READ.into());
             return Ok(format!("Ya hay una conexión abierta con «{}»: sessionId {}", t.server.name, s.id));
         }
-        let shown = format!("{}@{}:{}", t.server.username, t.server.host, t.server.port);
+        let via = jump::via_saved(&t.server, &self.backend.profiles().servers)
+            .map(|v| format!(" vía {v}"))
+            .unwrap_or_default();
+        let shown = format!("{}@{}:{}{via}", t.server.username, t.server.host, t.server.port);
         self.authorize(rec, &t, Action::change_on_read("connect"), "quiere conectarse (se abre una pestaña)", &shown, None)
             .await?;
         let v = self

@@ -1,6 +1,7 @@
 // Pantalla de bienvenida cuando no hay conexiones abiertas.
 import { useMemo, useState } from "react";
 import { BookOpen, Command, FileCode2, Keyboard, MousePointerClick, Plus, Search, Server, Settings, TerminalSquare, Upload } from "lucide-react";
+import { viaSuffix } from "../../lib/jumps";
 import { useProfiles } from "../../stores/profiles";
 import { useUi } from "../../stores/ui";
 import { openOrFocusServer } from "../../features/connect";
@@ -71,6 +72,7 @@ export function Welcome() {
         <span className="wl-server-host mono">
           {p.username}@{p.host}
           {p.port !== 22 ? `:${p.port}` : ""}
+          {viaSuffix(p, servers)}
         </span>
       </span>
     </button>

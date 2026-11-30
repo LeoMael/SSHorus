@@ -2,7 +2,7 @@
 //! con el destino en tu PC.
 //!
 //! El manejador SSH (`ssh::handler`) no conoce el `sessionId`, así que las rutas se buscan por
-//! servidor (host:puerto de la conexión) + puerto abierto en el servidor. Dos conexiones al mismo
+//! servidor (máquina y camino de la conexión, `ssh::jump::route_key`) + puerto abierto en el servidor. Dos conexiones al mismo
 //! servidor no pueden tener el mismo puerto abierto a la vez (el servidor lo impide).
 
 use std::collections::HashMap;
@@ -20,16 +20,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RouteKey {
-    server_host: String,
-    server_port: u16,
+    route: String,
     bound_port: u32,
 }
 
 impl RouteKey {
-    pub fn new(server_host: &str, server_port: u16, bound_port: u32) -> Self {
+    pub fn new(route: &str, bound_port: u32) -> Self {
         Self {
-            server_host: server_host.trim().to_ascii_lowercase(),
-            server_port,
+            route: route.to_string(),
             bound_port,
         }
     }
@@ -60,13 +58,12 @@ pub fn unregister(key: &RouteKey) {
 /// Llamado desde `ClientHandler::server_channel_open_forwarded_tcpip`. No bloquea: la conexión
 /// local y la copia van en una tarea aparte. Sin ruta → se rechaza el canal.
 pub fn on_forwarded_tcpip(
-    server_host: &str,
-    server_port: u16,
+    route: &str,
     channel: Channel<Msg>,
     connected_port: u32,
     reply: ChannelOpenHandle,
 ) {
-    let key = RouteKey::new(server_host, server_port, connected_port);
+    let key = RouteKey::new(route, connected_port);
     let route = ROUTES.lock().ok().and_then(|m| m.get(&key).cloned());
     let Some(route) = route else {
         log::debug!("túnel remoto: canal para el puerto {connected_port} sin túnel activo");

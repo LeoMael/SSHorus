@@ -83,12 +83,22 @@ export interface SshAliasInfo {
 
 export interface SshImportCandidate {
   server: ServerProfile;
-  /** Servidor de SSHorus con el mismo host, puerto y usuario. */
+  /** Servidor de SSHorus con el mismo host, puerto y usuario, y por el mismo camino. */
   existingId: string | null;
   existingName: string | null;
   /** Servidor de SSHorus que se exporta con este mismo alias. */
   aliasUsedBy: string | null;
+  /** Su `ProxyJump` (null = directo). */
+  jump: SshImportJump | null;
+  /** Pasa por otro, pero en SSHorus hay uno igual guardado que entra directo (su nombre). */
+  savedDirect: string | null;
 }
+
+/** Servidor intermedio de un candidato: uno guardado, otro candidato (por su posición) o no se sabe cuál. */
+export type SshImportJump =
+  | { kind: "saved"; id: string; name: string }
+  | { kind: "candidate"; index: number; name: string }
+  | { kind: "unresolved"; spec: string; reason: string };
 
 export const sshAliases = {
   /** Servidores guardados cuyo alias choca con la configuración escrita a mano. */

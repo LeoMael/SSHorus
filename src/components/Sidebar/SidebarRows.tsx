@@ -3,7 +3,9 @@ import { Folder } from "lucide-react";
 import type { Bookmark, Project, ServerProfile } from "../../api/types";
 import { serverAddress } from "../../features/profiles/serverMatches";
 import type { SudoBadge } from "../../features/sidebar";
+import { viaLabel } from "../../lib/jumps";
 import { isMac, isModKey } from "../../lib/platform";
+import { useProfiles } from "../../stores/profiles";
 import { connectNew, openOrFocus } from "./sidebarActions";
 import { bookmarkRowKey, serverRowKey, type TabState } from "./sidebarLogic";
 import type { SidebarMenus } from "./sidebarMenus";
@@ -63,6 +65,7 @@ export function ServerRow({ api, s, projectId, inMachine }: ServerRowProps) {
   const tabState = api.tabStates.get(s.id);
   const selected = tree.selected === key;
   const sudo = api.sudoOf.get(s.id);
+  const via = viaLabel(s, useProfiles((st) => st.servers));
   return (
     <div
       data-sb-row
@@ -71,7 +74,7 @@ export function ServerRow({ api, s, projectId, inMachine }: ServerRowProps) {
       role="treeitem"
       aria-selected={selected}
       className={`sb-row${INDENT[Number(!!projectId) + Number(!!inMachine)]}${selected ? " selected" : ""}`}
-      title={`${s.name} — ${serverAddress(s)}\n${OPEN_HINT}`}
+      title={`${s.name} — ${serverAddress(s)}${via ? ` · vía ${via}` : ""}\n${OPEN_HINT}`}
       onClick={() => tree.setSelected(key)}
       onDoubleClick={(e) => (isModKey(e) ? connectNew(s) : openOrFocus(s))}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
@@ -99,7 +102,10 @@ export function ServerRow({ api, s, projectId, inMachine }: ServerRowProps) {
       </span>
       <span className="sb-name">{s.name}</span>
       {sudo && <SudoMark sudo={sudo} />}
-      <span className="sb-sub">{inMachine ? s.username : serverAddress(s)}</span>
+      <span className="sb-sub">
+        {inMachine ? s.username : serverAddress(s)}
+        {via && !inMachine && ` · vía ${via}`}
+      </span>
     </div>
   );
 }
